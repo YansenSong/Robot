@@ -16,31 +16,39 @@ def identifier(value, field, limit=128):
     return value
 
 
-def navigation_command(message, robot_id, version, key):
+def validate_envelope(message, robot_id, version):
     if message.get("robot_id") != robot_id:
         raise Rejection(1007, "robot_id does not match")
     if message.get("version") != version:
         raise Rejection(1002, "unsupported protocol version")
     if type(message.get("timestamp")) is not int or message["timestamp"] < 0:
         raise Rejection(1005, "timestamp must be Unix milliseconds")
-    if message.get("command") != "execute":
-        raise Rejection(1003, "unsupported command")
-    if message.get("operation") != "execute_task":
-        raise Rejection(1004, "unsupported execute operation")
-    task = message.get("data")
-    if not isinstance(task, dict):
+    if not isinstance(message.get("data"), dict):
         raise Rejection(1005, "data must be an object")
-    task_id = identifier(task.get("task_id"), "task_id", 100)
-    if task.get("task_type") not in ("inspection", "quick_inspection", "inventory", "quick_inventory", "guide"):
+
+
+def navigation_command(message, key, active_map):
+    task = message["data"]
+    operation = message.get("operation")
+    standalone = operation == "execute_action"
+    if operation not in ("execute_task", "execute_action"):
+        raise Rejection(1004, "unsupported execute operation")
+    task_id = key if standalone else identifier(task.get("task_id"), "task_id", 100)
+    if not standalone and task.get("task_type") not in ("inspection", "quick_inspection", "inventory", "quick_inventory", "guide"):
         raise Rejection(1005, "unsupported task_type")
     if type(task.get("priority")) is not int or not 1 <= task["priority"] <= 5:
         raise Rejection(1005, "priority must be between 1 and 5")
-    actions = task.get("actions")
+    actions = [task] if standalone else task.get("actions")
     if not isinstance(actions, list) or not 1 <= len(actions) <= 200:
         raise Rejection(1005, "actions must contain 1 to 200 items")
     steps = [navigation_step(action) for action in actions]
     if len({step["id"] for step in steps}) != len(steps):
         raise Rejection(1005, "action_id must be unique within a task")
+    map_fields = (task.get("map_id"), task.get("map_version"))
+    if standalone and steps[0]["type"] == "wait" and map_fields == (None, None):
+        map_fields = (active_map.get("map_id"), active_map.get("map_version"))
+        if not all(map_fields):
+            raise Rejection(1008, "verified active map is unavailable")
     return {
         "command": "start_inline",
         "request_id": key,
@@ -48,8 +56,8 @@ def navigation_command(message, robot_id, version, key):
         "mission": {
             "id": task_id,
             "name": identifier(task.get("task_name", task_id), "task_name", 120),
-            "map_id": identifier(task.get("map_id"), "map_id"),
-            "map_version_id": identifier(task.get("map_version"), "map_version"),
+            "map_id": identifier(map_fields[0], "map_id"),
+            "map_version_id": identifier(map_fields[1], "map_version"),
             "steps": steps,
         },
     }
@@ -58,10 +66,22 @@ def navigation_command(message, robot_id, version, key):
 def navigation_step(action):
     if not isinstance(action, dict) or not isinstance(action.get("params"), dict):
         raise Rejection(1005, "each action must contain params")
-    if action.get("action_type") != "navigate":
-        raise Rejection(4201, "only navigate is supported")
+    kind = action.get("action_type")
     params = action["params"]
-    if action.get("on_failure", "stop") != "stop" or "max_speed" in params:
+    action_id = identifier(action.get("action_id"), "action_id")
+    if action.get("on_failure", "stop") != "stop":
+        raise Rejection(1005, "only on_failure=stop is supported")
+    if kind == "wait":
+        duration = params.get("duration")
+        if params.get("mode") != "duration" or type(duration) is not int or not 1 <= duration <= 86400:
+            raise Rejection(1005, "wait requires duration mode and 1 to 86400 seconds")
+        timeout = action.get("timeout_ms", duration * 1000)
+        if type(timeout) is not int or timeout < duration * 1000:
+            raise Rejection(1005, "wait timeout_ms must cover its duration")
+        return {"id": action_id, "type": "wait", "seconds": duration}
+    if kind != "navigate":
+        raise Rejection(4201, "unsupported action_type")
+    if "max_speed" in params:
         raise Rejection(1005, "navigate supports on_failure=stop and the local speed profile")
     timeout = action.get("timeout_ms", 600000)
     if type(timeout) is not int or not 1 <= timeout <= 600000:
@@ -73,7 +93,7 @@ def navigation_step(action):
     if not all(type(value) in (float, int) and math.isfinite(value) for value in (x, y, yaw)):
         raise Rejection(1005, "pose x, y and yaw must be finite numbers")
     return {
-        "id": identifier(action.get("action_id"), "action_id"),
+        "id": action_id,
         "type": "waypoint",
         "waypoint_id": params.get("poi_id"),
         "timeout_ms": timeout,
@@ -106,6 +126,30 @@ def feedback(run, task_id):
             "end_time": unix_ms(run["ended_at"]),
             "error_code": code,
             **({"error_message": reason or "task failed"} if code else {}),
+        }
+
+
+def action_feedback(run, request_id, task_id, status, previously_completed):
+    steps = run["steps"]
+    completed = len(steps) if status == "completed" else run["step_index"]
+    skipped = {event["step_index"] for event in run.get("events", [])
+               if event.get("reason") == "step skipped by operator"}
+    states = [(index, "skipped" if index in skipped else "completed")
+              for index in range(previously_completed, completed)]
+    if completed < len(steps):
+        states.append((completed, status))
+    for index, state in states:
+        step = steps[index]
+        reason = run.get("reason") or "action failed"
+        code = (4202 if reason.endswith("timed out") else 4203) if state == "failed" else 0
+        yield {
+            "request_id": request_id,
+            **({"task_id": task_id} if task_id is not None else {}),
+            "action_id": step["id"],
+            "action_type": "navigate" if step["type"] == "waypoint" else step["type"],
+            "status": state,
+            "error_code": code,
+            **({"error_message": reason} if code else {}),
         }
 
 

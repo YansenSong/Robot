@@ -449,6 +449,18 @@ class MissionManager(Node):
             return "active 2D and LIORF 3D maps do not match the verified bundle"
         return ""
 
+    def robot_status(self):
+        if (self.software_stop_state and self.software_stop_state["active"]):
+            return "paused"
+        if self.store.active_critical_faults():
+            return "fault"
+        if (self.battery_state and self.battery_state.get("charging") is True
+                and time.monotonic() - self.battery_received_at <= 5.0):
+            return "charging"
+        if self.run and self.run["status"] in ACTIVE:
+            return self.run["status"].lower()
+        return "idle"
+
     def publish_state(self):
         run = dict(self.run) if self.run else None
         if run:
@@ -471,6 +483,7 @@ class MissionManager(Node):
         provider = self.inspection_provider_snapshot()
         payload = {"schema_version": 1, "online": True, "server_time": utc_now(),
                    "missions": self.store.missions(), "run": run,
+                   "robot_status": self.robot_status(),
                    "inspection_provider": provider,
                    "event_sync": self.store.outbox_status(),
                    "history": history, "schedules": self.store.schedules(self.robot_id),
@@ -606,7 +619,7 @@ class MissionManager(Node):
                 raise ValueError("command must be an object")
             request_id = command.get("request_id")
             action = command.get("command")
-            if rcs != (action in ("start_inline", "query_inline")):
+            if rcs != (action in ("start_inline", "query_inline", "control_inline", "confirm_map_inline")):
                 raise ValueError("command is unavailable on this topic")
             if rcs and (not isinstance(request_id, str) or not request_id.startswith("rcs:")
                         or not REQUEST_ID_RE.fullmatch(request_id)):
@@ -614,6 +627,7 @@ class MissionManager(Node):
             if action == "query_inline":
                 run = self.store.run_by_origin(request_id)
                 if run:
+                    run["events"] = self.store.events(run["task_id"], limit=500)
                     ack_pub.publish(String(data=json.dumps({
                         "request_id": request_id, "ok": True, "rcs_run": run,
                     })))
@@ -624,7 +638,7 @@ class MissionManager(Node):
                 is_new, prior_ack = self.store.reserve_command(request_id, command)
                 if not is_new:
                     ack = prior_ack
-                    if rcs and ack is None:
+                    if action == "start_inline" and ack is None:
                         recovered = self.store.run_by_origin(request_id)
                         if recovered:
                             ack = {"request_id": request_id, "ok": True,
@@ -642,6 +656,10 @@ class MissionManager(Node):
             if isinstance(candidate_origin, str) and REQUEST_ID_RE.fullmatch(candidate_origin):
                 origin_request_id = candidate_origin
             self.active_request_id = origin_request_id
+            if rcs:
+                expires_at = command.get("expires_at_ms")
+                if type(expires_at) is not int or time.time_ns() // 1_000_000 >= expires_at:
+                    raise ValueError("inline submission expired")
             if action in {"start", "resume", "retry", "skip", "release_hold"}:
                 block_reason = self.motion_guard_block_reason()
                 if block_reason:
@@ -664,13 +682,16 @@ class MissionManager(Node):
                     str(command.get("mission_id", "")), origin_request_id
                 )
             elif action == "start_inline":
-                expires_at = command.get("expires_at_ms")
-                if type(expires_at) is not int or time.time_ns() // 1_000_000 >= expires_at:
-                    raise ValueError("inline submission expired")
                 if origin_request_id != request_id:
                     raise ValueError("inline submission origin must match request_id")
                 mission = validated_mission(command.get("mission"))
                 self._start_run(mission, origin_request_id)
+            elif action == "control_inline":
+                self._control_inline(command)
+            elif action == "confirm_map_inline":
+                reason = self.map_binding_block_reason(command.get("map_id"), command.get("map_version_id"))
+                if reason:
+                    raise ValueError(reason)
             elif action == "schedule.save":
                 schedule_id = command.get("schedule_id")
                 existing = self.store.schedule(self.robot_id, schedule_id) if schedule_id else None
@@ -711,6 +732,8 @@ class MissionManager(Node):
                 "origin_request_id": origin_request_id,
                 "ok": True,
             }
+            if rcs:
+                ack["robot_status"] = self.robot_status()
             if action in ("start", "start_inline"):
                 ack["task_id"] = self.run["task_id"]
             if action == "schedule.save":
@@ -721,11 +744,27 @@ class MissionManager(Node):
         except (ValueError, TypeError, KeyError, OverflowError, json.JSONDecodeError) as exc:
             ack = {"request_id": request_id, "origin_request_id": origin_request_id,
                    "ok": False, "error": str(exc)}
+            if rcs:
+                ack["robot_status"] = self.robot_status()
             if reserved_request_id:
                 self.store.finish_command(reserved_request_id, ack)
             ack_pub.publish(String(data=json.dumps(ack)))
         finally:
             self.active_request_id = None
+
+    def _control_inline(self, command):
+        action = command.get("control_type")
+        if action not in ("pause", "resume", "cancel"):
+            raise ValueError("unsupported task control")
+        if not self.run or self.run["status"] not in ACTIVE:
+            raise ValueError("no active task")
+        if action == "cancel" and command.get("target_origin") != self.run["origin_request_id"]:
+            raise ValueError("unknown or stale task_id")
+        if action == "resume":
+            reason = self.motion_guard_block_reason()
+            if reason:
+                raise ValueError(reason)
+        self._control(action, {"task_id": self.run["task_id"]})
 
     def _control(self, action, command):
         if not self.run or command.get("task_id") != self.run["task_id"]:

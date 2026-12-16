@@ -45,15 +45,14 @@
     imuGravity: 9.81
     imuRPYWeight: 0.01
 
-    # Position of chassis IMU (base_link z=0.08 m) expressed in laser_link.
-    # lidarPose.compose(lidar2Imu) must recover the chassis IMU pose.
-    extrinsicTrans: [0.04, 0.0, -0.317]
-    extrinsicRot: [1.0, 0.0, 0.0,
+    # Chassis IMU origin in laser_link. Rotate IMU vectors into lidar axes.
+    extrinsicTrans: [0.42, 0.0, -0.16]
+    extrinsicRot: [0.0, 0.0, -1.0,
                    0.0, 1.0, 0.0,
-                   0.0, 0.0, 1.0]
-    extrinsicRPY: [1.0, 0.0, 0.0,
+                   1.0, 0.0, 0.0]
+    extrinsicRPY: [0.0, 0.0, -1.0,
                    0.0, 1.0, 0.0,
-                   0.0, 0.0, 1.0]
+                   1.0, 0.0, 0.0]
 
     # Localization scan-to-map parameters. Tune one variable at a time only
     # after the complete input/TF path is known to work.

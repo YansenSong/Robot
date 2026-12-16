@@ -1,178 +1,137 @@
 #!/usr/bin/env python3
-"""
-Arrow key teleop for differential robot with D/R gear.
-
-  ↑ : accelerate (in current gear direction)
-  ↓ : decelerate (toward zero)
-  ← : steer left
-  → : steer right
-  B : toggle gear  D (forward) / R (reverse)
-  Space : emergency stop (speed → 0)
-  Q / Ctrl-C : quit
-
-Publishes geometry_msgs/Twist to /cmd_vel, through cmd_vel_mux.
-"""
-
+"""Terminal differential-drive control. Publish Twist on /cmd_vel through the mux."""
 import os
-import sys
 import select
+import sys
 import termios
+import time
 import tty
-import threading
 
 import rclpy
-from rclpy.node import Node
 from geometry_msgs.msg import Twist
+from rclpy.node import Node
 
-
-# Arrow key escape sequences
-UP    = b'\x1b[A'
-DOWN  = b'\x1b[B'
-RIGHT = b'\x1b[C'
-LEFT  = b'\x1b[D'
-SPACE = b' '
-B_KEY_LOWER = b'b'
-B_KEY_UPPER = b'B'
-Q_KEY_LOWER = b'q'
-Q_KEY_UPPER = b'Q'
+# Each motion key selects both axes. Steering cannot retain a previous throttle.
+MOTION = {
+    b'w': (1, 0), b's': (-1, 0), b'a': (0, 1), b'd': (0, -1),
+    b'\x1b[A': (1, 0), b'\x1b[B': (-1, 0),
+    b'\x1b[D': (0, 1), b'\x1b[C': (0, -1),
+    b'u': (1, 1), b'o': (1, -1), b'j': (-1, 1), b'l': (-1, -1),
+}
 
 
 class ArrowKeyTeleop(Node):
     def __init__(self):
         super().__init__('arrow_key_teleop')
-
         self.pub = self.create_publisher(Twist, '/cmd_vel', 10)
-
-        # Parameters
-        self.declare_parameter('max_linear', 0.31)
-        self.declare_parameter('max_angular', 1.90)
-        self.declare_parameter('linear_step', 0.05)
-        self.declare_parameter('angular_step', 0.05)
-
-        self.max_linear   = self.get_parameter('max_linear').value
-        self.max_angular  = self.get_parameter('max_angular').value
-        self.linear_step  = self.get_parameter('linear_step').value
-        self.angular_step = self.get_parameter('angular_step').value
-
-        # D = forward (positive speed), R = reverse (negative speed)
-        self.gear = 'D'
-        self.linear = 0.0    # always ≥ 0 (speed magnitude)
-        self.angular = 0.0
+        self.max_linear = self.declare_parameter('max_linear', 1.0).value
+        self.max_reverse = self.declare_parameter('max_reverse', 0.5).value
+        self.max_angular = self.declare_parameter('max_angular', 2.0).value
+        self.linear_step = self.declare_parameter('linear_step', 0.1).value
+        self.angular_step = self.declare_parameter('angular_step', 0.2).value
+        self.key_timeout = self.declare_parameter('key_timeout', 0.4).value
+        self.speed = min(0.3, self.max_linear)
+        self.yaw = min(0.8, self.max_angular)
+        self.direction = (0, 0)
+        self.deadline = 0.0
         self.running = True
+        self.pending = b''
+        self.settings = None
+        self.status = None
+        owner = os.environ.get('MAPPING_LAUNCH_PID')
+        self.owner_path = f'/proc/{int(owner)}' if owner else None
+        if owner:
+            from nav_msgs.msg import Odometry
+            from rclpy.qos import qos_profile_sensor_data
+            self.get_logger().info('Waiting for FAST-LIO /Odometry. Keep the robot still.')
+            self.ready_sub = self.create_subscription(
+                Odometry, '/Odometry', self.mapping_ready, qos_profile_sensor_data)
+        else:
+            self.start_keyboard()
 
-        self.print_status()
+    def mapping_ready(self, _msg):
+        self.destroy_subscription(self.ready_sub)
+        self.start_keyboard()
 
-        # Publish continuously at 20 Hz
-        self.timer = self.create_timer(0.05, self.publish_cmd)
-        # Keyboard reading thread
-        self.key_thread = threading.Thread(target=self.read_keys, daemon=True)
-        self.key_thread.start()
+    def start_keyboard(self):
+        print(f"""
+  DIFFERENTIAL DRIVE   |   hold a motion key to drive
+  ↑ W / ↓ S   forward / reverse       ← A / → D   spin left / right
+  U / O       forward arcs            J / L       reverse arcs
+  + / -       speed (m/s)             ] / [       yaw rate (rad/s)
+  Space       stop                    Q           quit
+  Limits: +{self.max_linear:.1f} / -{self.max_reverse:.1f} m/s, ±{self.max_angular:.1f} rad/s
+  Stop command after {self.key_timeout:.2f} s without repeated input.
+""", flush=True)
+        self.fd = sys.stdin.fileno()
+        self.settings = termios.tcgetattr(self.fd)
+        tty.setcbreak(self.fd)
+        self.timer = self.create_timer(0.05, self.tick)
 
-        self.get_logger().info('ArrowKeyTeleop started.')
-
-    # ----------------------------------------------------------------
-    def _cmd_linear(self):
-        """Signed velocity: positive in D, negative in R."""
-        return self.linear if self.gear == 'D' else -self.linear
-
-    # ----------------------------------------------------------------
-    def print_status(self):
-        gear_display = f'[{self.gear}]'
-        print(f'\r  GEAR={gear_display}  speed={self._cmd_linear():+.1f} m/s  '
-              f'yaw_rate={self.angular:+.2f} rad/s   ', end='', flush=True)
-
-    # ----------------------------------------------------------------
-    def publish_cmd(self):
-        msg = Twist()
-        msg.linear.x  = self._cmd_linear()
-        msg.angular.z = self.angular
-        self.pub.publish(msg)
-
-    # ----------------------------------------------------------------
-    def read_keys(self):
-        fd = sys.stdin.fileno()
-        old_settings = termios.tcgetattr(fd)
-        try:
-            tty.setraw(fd)
-            buf = b''
-            while self.running:
-                if select.select([sys.stdin], [], [], 0.05)[0]:
-                    ch = os.read(fd, 1)
-                    if ch == b'\x1b':
-                        buf = b'\x1b'
-                    elif buf == b'\x1b' and ch == b'[':
-                        buf = b'\x1b['
-                    elif buf == b'\x1b[':
-                        seq = buf + ch
-                        buf = b''
-                        self.handle_key(seq)
-                    else:
-                        buf = b''
-                        self.handle_key(ch)
-        finally:
-            termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
-
-    # ----------------------------------------------------------------
     def handle_key(self, key):
-        if key == UP:
-            self.linear = min(self.linear + self.linear_step, self.max_linear)
-            self.print_status()
-        elif key == DOWN:
-            self.linear = max(self.linear - self.linear_step, 0.0)
-            self.print_status()
-        elif key == LEFT:
-            self.angular = min(self.angular + self.angular_step, self.max_angular)
-            self.print_status()
-        elif key == RIGHT:
-            self.angular = max(self.angular - self.angular_step, -self.max_angular)
-            self.print_status()
-        elif key == SPACE:
-            self.linear = 0.0
-            self.angular = 0.0
-            print('\n  ■  EMERGENCY STOP — speed=0')
-        elif key in (B_KEY_LOWER, B_KEY_UPPER):
-            self.gear = 'R' if self.gear == 'D' else 'D'
-            self.linear = 0.0   # reset speed on gear change
-            self.angular = 0.0
-            print(f'\n  ⚙  Toggle to {"D (forward)" if self.gear == "D" else "R (reverse)"}')
-        elif key in (Q_KEY_LOWER, Q_KEY_UPPER, b'\x03'):
-            self.linear = 0.0
-            self.angular = 0.0
-            self.publish_cmd()
-            print('\n  Quit.')
-            self.running = False
-            rclpy.shutdown()
+        key = key if key.startswith(b'\x1b') else key.lower()
+        if key in MOTION:
+            self.direction = MOTION[key]
+            self.deadline = time.monotonic() + self.key_timeout
+        elif key in (b'+', b'=', b'-'):
+            step = -self.linear_step if key == b'-' else self.linear_step
+            self.speed = min(self.max_linear, max(self.linear_step, round(self.speed + step, 6)))
+        elif key in (b'[', b']'):
+            step = -self.angular_step if key == b'[' else self.angular_step
+            self.yaw = min(self.max_angular, max(self.angular_step, round(self.yaw + step, 6)))
+        else:
+            self.direction = (0, 0)
+            if key in (b'q', b'\x03', b''):
+                self.running = False
+
+    def command(self):
+        if time.monotonic() >= self.deadline:
+            self.direction = (0, 0)
+        linear, turn = self.direction
+        msg = Twist()
+        msg.linear.x = max(-self.max_reverse, linear * self.speed)
+        msg.angular.z = turn * self.yaw
+        return msg
+
+    def tick(self):
+        if select.select([self.fd], [], [], 0)[0]:
+            data = os.read(self.fd, 128)
+            if not data:
+                self.running = False
+                return
+            for byte in data:
+                self.pending += bytes([byte])
+                if self.pending in (b'\x1b', b'\x1b['):
+                    continue
+                self.handle_key(self.pending)
+                self.pending = b''
+                if not self.running:
+                    break
+        msg = self.command()
+        self.pub.publish(msg)
+        status = (f'  SET {self.speed:.1f} m/s | {self.yaw:.1f} rad/s    '
+                  f'CMD v={msg.linear.x:+.1f} m/s   ω={msg.angular.z:+.1f} rad/s')
+        if self.status != status:
+            print('\r' + status, end='', flush=True)
+            self.status = status
 
 
-# ====================================================================
 def main():
-    print("""
-╔══════════════════════════════════════════╗
-║   Arrow Key Teleop for Ackermann Robot   ║
-╠══════════════════════════════════════════╣
-║   ↑  : accelerate                        ║
-║   ↓  : decelerate                        ║
-║   ←  : steer left                        ║
-║   →  : steer right                       ║
-║   B  : toggle D (forward) / R (reverse)  ║
-║   Space : emergency stop                 ║
-║   Q  : quit                              ║
-╠══════════════════════════════════════════╣
-║   Default D gear (forward).              ║
-║   Press B to switch to R (reverse).      ║
-║   Speed resets on gear change.           ║
-╚══════════════════════════════════════════╝
-""")
-    rclpy.init(args=sys.argv)
+    rclpy.init()
     node = ArrowKeyTeleop()
     try:
-        rclpy.spin(node)
+        while rclpy.ok() and node.running and (not node.owner_path or os.path.exists(node.owner_path)):
+            rclpy.spin_once(node, timeout_sec=0.5)
     except KeyboardInterrupt:
         pass
     finally:
+        if node.settings is not None:
+            termios.tcsetattr(node.fd, termios.TCSADRAIN, node.settings)
+            if rclpy.ok():
+                node.pub.publish(Twist())
+            print()
         node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+        rclpy.try_shutdown()
 
 
 if __name__ == '__main__':

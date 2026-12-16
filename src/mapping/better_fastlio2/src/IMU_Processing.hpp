@@ -216,9 +216,9 @@ void ImuProcess::IMU_init(const MeasureGroup &meas, esekfom::esekf<state_ikfom, 
   }
 
   state_ikfom init_state = kf_state.get_x();                  // 在esekfom.hpp获得x_的状态
-  init_state.grav = S2(-mean_acc / mean_acc.norm() * G_m_s2); // 从common_lib.h中拿到重力,并与加速度测量均值的单位重力求出SO2的旋转矩阵类型的重力加速度,- acc * (g / acc),负值,根据加速度均值,重力模长做归一化,重力记为S2流形
+  // Accelerometer samples are in IMU axes, gravity is in the map frame.
+  init_state.grav = S2(init_state.rot * (-mean_acc.normalized() * G_m_s2));
 
-  // state_inout.rot = Eye3d; // Exp(mean_acc.cross(V3D(0, 0, -1 / scale_gravity)));
   init_state.bg = mean_gyr;                  // 角速度测量作为陀螺仪偏差
   init_state.offset_T_L_I = Lidar_T_wrt_IMU; // 将lidar和imu外参位移量传入
   init_state.offset_R_L_I = Lidar_R_wrt_IMU; // 将lidar和imu外参旋转量传入

@@ -29,7 +29,7 @@ third_party/RobotPilot/                         # 机器人网页与后端
 third_party/pcd2pgm/                            # PCD 转 2D 地图工具
 ```
 
-默认导航使用 Smac2D 全局规划和 NeuPAN `turtlebot4` 差速配置，控制量为线速度与角速度。轮距 0.233 m，轮半径 0.03575 m，速度上限 0.31 m/s、1.90 rad/s。适配与测试记录见 [差速底盘说明](docs/differential_drive.md)。
+默认导航使用 Smac2D 全局规划和 NeuPAN `turtlebot4` 差速配置，控制量为线速度与角速度。底盘外廓 0.540 × 0.520 m，轮距 0.362 m，轮半径 0.070 m，速度上限 0.31 m/s、1.90 rad/s。适配与测试记录见 [差速底盘说明](docs/differential_drive.md)。
 
 ## 1. 编译
 
@@ -60,52 +60,141 @@ source install/setup.bash
 
 ## 2. 建图
 
-启动 factory1.world、MID-360 原生接口、better_fastlio2 和键盘控制：
+**退出前先停车，在另一个终端保存地图和位姿。** 启动时创建的会话目录用于记录运行数据，关闭程序不会自动导出最终地图。
+
+### 2.1 启动工厂仿真
+
+先关闭同一 ROS 域内的旧仿真和建图实例。在终端 1 执行：
 
 ```bash
+cd ~/Project/AckermannRobot
 bash scripts/mapping_mini.sh
 ```
 
-脚本会等待 IMU 静止初始化及首帧建图输出，再启用键盘控制。初始化时保持车辆静止。
-方向键行驶和转向，`B` 切换前进/倒车，空格急停，`Q` 或 `Ctrl+C` 退出并关闭建图仿真。
-启动前关闭此前的 Gazebo/LIO-SAM，避免同一 ROS 域中出现重复车辆和 TF 发布者。
+脚本默认加载 `factory1.world`，依次打开 Gazebo、RViz 和独立的 GNOME 键盘终端。建图使用 better_fastlio2（FAST-LIO2），输入为 MID-360 点云和雷达内置 IMU。初始化时保持车辆静止。看到 `IMU Initial Done` 后，键盘节点会等到首帧 `/Odometry` 才显示控制菜单。
 
-默认关闭回环；可用 `bash scripts/mapping_mini.sh loop_closure:=true` 开启。
-无界面运行可用 `ros2 launch robot_bringup mapping.launch.py gui:=false use_rviz:=false`。
-建图模式采用 `map → odom` 恒等变换，FAST-LIO 发布 `odom → base_link`，轮速 EKF 不发布 TF。
-回环可能修正车辆位姿；这一启动入口用于建图，不用于同时执行自主导航。
-
-默认会在 `maps/日期_时间/` 写入会话文件；**关闭程序不会自动保存最终地图**，请退出前调用下面的保存服务。
-
-完成环境覆盖后，在另一个已加载 ROS 环境的终端保存地图。先创建地图目录，例如 `mini`：
+以下启动方式任选一种，不要同时运行：
 
 ```bash
-mkdir -p maps/mini
-ros2 service call /save_map better_fastlio2/srv/SaveMap \
-  "{resolution: 0.2, destination: '$PWD/maps/mini'}"
+# 开启回环（默认关闭）
+bash scripts/mapping_mini.sh loop_closure:=true
+
+# 改用 mini 场景
+bash scripts/mapping_mini.sh world:="$PWD/src/simulation/gazebo/worlds/mini/mini.world"
+
+# 无界面运行，键盘默认跟随 gui，也可单独传 keyboard:=true 或 false
+bash scripts/mapping_mini.sh gui:=false use_rviz:=false
+
+# 已加载 ROS 工作区时，也可以直接启动
+ros2 launch robot_bringup mapping.launch.py
 ```
 
-保存结果位于 `maps/mini/`：`GlobalMap.pcd` 是关键帧稠密地图，
-`filterGlobalMap.pcd`、`SurfMap.pcd` 是指定分辨率的滤波地图，还会输出轨迹和关键帧位姿。
-导航至少需要 `GlobalMap.pcd`；后续 `pcd_to_map.sh` 的使用方式不变。
-适配细节、测试和限制见 [MID-360 建图说明](src/mapping/better_fastlio2/MID360_MAPPING.md)。
+建图时 `map → odom` 为恒等变换，FAST-LIO 发布 `odom → base_link`，轮速 EKF 不发布 TF。回环可能修正车辆位姿。建图期间不要同时启动自主导航。
+
+### 2.2 键盘驾驶
+
+点击独立键盘窗口，按住运动键。界面中的 `SET` 是当前设定值，`CMD` 是发出的指令，`Limits` 是上限。
+
+| 按键 | 功能 |
+|---|---|
+| ↑ / W、↓ / S | 前进、倒车 |
+| ← / A、→ / D | 原地左旋、右旋 |
+| U / O、J / L | 前进转弯、倒车转弯 |
+| + 或 =、- | 增减线速度，每次 0.1 m/s。默认 0.3，前进上限 1.0，倒车上限 0.5 m/s |
+| ]、[ | 增减角速度，每次 0.2 rad/s。默认 0.8，上限 2.0 rad/s |
+| 空格 | 立即发送零速指令 |
+| Q | 仅退出键盘控制，建图继续运行 |
+
+终端依赖按键自动重复。连续 0.4 秒没有运动按键时发送零速指令，底盘仍需减速。满速行驶时请预留制动距离。
+
+如果已关闭键盘窗口，可在加载工作区环境后运行 `ros2 run vehicle_control arrow_key_control.py`。同一时刻只运行一个键盘节点。
+
+### 2.3 保存地图和位姿
+
+按空格，等机器人停稳。保持终端 1 运行，**新开终端 2**，确保两个终端使用相同的 `ROS_DOMAIN_ID`。以下命令用保存时刻创建目录，两个服务共用同一个绝对路径。
+
+```bash
+cd ~/Project/AckermannRobot
+source /opt/ros/humble/setup.bash
+source install/setup.bash
+
+MAP_DIR="$PWD/maps/$(date +%Y%m%d_%H%M%S)"
+echo "$MAP_DIR"
+
+ros2 service call /save_map better_fastlio2/srv/SaveMap \
+  "{resolution: 0.2, destination: '$MAP_DIR'}"
+
+ros2 service call /save_pose better_fastlio2/srv/SavePose \
+  "{resolution: 0.0, destination: '$MAP_DIR'}"
+```
+
+两个服务都会创建目标目录。短暂出现 `waiting for service to become available...` 时先等待。确认两个响应均为 `success=True`，再在终端 2 检查文件大小和点数：
+
+```bash
+ls -lh "$MAP_DIR"
+grep -a -m 1 '^POINTS ' "$MAP_DIR/GlobalMap.pcd"
+wc -l "$MAP_DIR/optimized_pose.txt" "$MAP_DIR/without_optimized_pose.txt"
+```
+
+| 文件 | 内容 |
+|---|---|
+| `GlobalMap.pcd` | 稠密关键帧地图，用于三维定位和生成二维地图 |
+| `filterGlobalMap.pcd`、`SurfMap.pcd` | 按指定分辨率降采样的地图，上例为 0.2 m |
+| `trajectory.pcd`、`transformations.pcd` | 关键帧轨迹和位姿 |
+| `optimized_pose.txt`、`without_optimized_pose.txt` | 优化后和原始位姿记录 |
+
+确认文件非空且地图点数大于零后，在键盘窗口按 `Q`，然后在终端 1 按 `Ctrl+C` 关闭建图。若继续驾驶并采集了新区域，退出前请重新导出。
+
+### 2.4 查看三维点云
+
+在项目根目录运行 `pcl_viewer maps/factory/GlobalMap.pcd`。若出现 `BadValue` 和 `X_GLXCreateContext`，可仅为查看器启用 Mesa 软件渲染：
+
+```bash
+LIBGL_ALWAYS_SOFTWARE=1 __GLX_VENDOR_LIBRARY_NAME=mesa pcl_viewer maps/factory/GlobalMap.pcd
+```
+
+若旋转或缩放卡顿，可将文件名换成降采样后的 `filterGlobalMap.pcd`。在查看器窗口中按 `H` 查看操作帮助。
+
+### 2.5 启动与保存排查
+
+在已加载环境的终端执行以下检查。使用 `--no-daemon` 可绕过 ROS 2 CLI 后台服务异常引起的 `!rclpy.ok()`。
+
+```bash
+echo "${ROS_DOMAIN_ID:-0}"
+ros2 service list -t --no-daemon --spin-time 2 | grep -E '^/save_(map|pose) '
+ros2 topic echo --no-daemon /Odometry nav_msgs/msg/Odometry --once --field header
+ros2 topic echo --no-daemon /cloud_registered sensor_msgs/msg/PointCloud2 --once --field width
+```
+
+- 初始化期间短暂的 `No point, skip this scan!` 可以出现。若持续出现，检查里程计和配准点云是否有输出。
+- 找不到 RViz 时，先检查其他显示器和 Gazebo 窗口后方。若 Gazebo 显示了错误场景，检查 `pgrep -a gzserver` 列出的世界文件以及各终端的 `GAZEBO_MASTER_URI`。
+- 如果出现 `X_GLXCreateContext` 错误，脚本在 NVIDIA 检查失败时会尝试软件渲染。也可在关闭旧仿真后运行 `LIBGL_ALWAYS_SOFTWARE=1 __GLX_VENDOR_LIBRARY_NAME=mesa bash scripts/mapping_mini.sh`。
+
+更多说明见 [MID-360 建图说明](src/mapping/better_fastlio2/MID360_MAPPING.md)。
 
 ## 3. 生成 2D 地图
 
-首次使用时编译 PCD 转图工具：
+首次使用时，在项目根目录编译转换工具：
 
 ```bash
 cmake -S third_party/pcd2pgm -B third_party/pcd2pgm/build
-cmake --build third_party/pcd2pgm/build -j
+cmake --build third_party/pcd2pgm/build -j2
 ```
 
-转换指定地图目录：
+转换脚本要求传入项目内的相对路径。在保存地图的终端 2 中运行：
 
 ```bash
-bash scripts/pcd_to_map.sh maps/mini
+bash scripts/pcd_to_map.sh "maps/$(basename "$MAP_DIR")"
 ```
 
-会在同一目录生成 `map.pgm` 和 `map.yaml`。
+也可以直接指定已保存的工厂地图目录：
+
+```bash
+bash scripts/pcd_to_map.sh maps/factory
+ls -lh maps/factory/{GlobalMap.pcd,map.pgm,map.yaml}
+```
+
+转换成功后，同一目录会生成 `map.pgm` 和 `map.yaml`。以下导航示例使用 mini 场景。导航脚本默认加载 `mini.world`，仅更换地图目录不会切换 Gazebo 场景。
 
 ## 4. 自主导航
 

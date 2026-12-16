@@ -34,7 +34,7 @@ The bridge is started separately so existing RobotPilot sessions can use the
 normal navigation launch without an MQTT broker.
 
 ```bash
-sudo apt install python3-paho-mqtt
+sudo apt install python3-paho-mqtt ros-humble-tf2-ros-py
 colcon build --symlink-install --packages-select mission_manager
 source install/setup.bash
 export ROBOT_ID=robot-001
@@ -50,23 +50,48 @@ to `robots/<robot_id>/command` (RCS to robot) and `robots/<robot_id>/upstream`
 TLS with a trusted CA (default port 8883 with TLS, 1883 otherwise). Restrict each
 client's broker permissions to its assigned topics. Run one bridge per robot.
 
-Use `execute.execute_task` with one or more `navigate` actions. Supply the
-verified active map's local `map_id` and `map_version_id` as `map_id`
-and `map_version`. Supply a fresh Unix-millisecond timestamp, unique
-`message_id` and `task_id`, and ordered actions with distinct `action_id`
-values. Each goal uses `params.pose.{x,y,yaw}` (metres and radians).
-Optional `timeout_ms` can be 1–600000, with a 600000 ms default. The pilot
-uses the vehicle profile for speed, stops on action failure and rejects new
-tasks while another mission is active. Other actions and requests such as
-remote control and map publication are outside this pilot.
+The bridge implements these RCS operations:
+
+| Direction | Operations | Behavior |
+| --- | --- | --- |
+| RCS to robot | `execute.execute_task`, `execute.execute_action` | Sequences or individual `navigate` and timed `wait` actions |
+| RCS to robot | `control.pause`, `control.resume`, `control.cancel` | Pause and resume the active mission through existing motion guards. Cancel takes an RCS `task_id` and applies to the entire active task. |
+| RCS to robot | `config.map_activate` | Confirms an already active, verified 2D/3D map version. Requests for another version fail until it is activated by navigation bringup. |
+| Robot to RCS | `ack.command_ack`, `feedback.task_status`, `feedback.task_progress`, `feedback.task_result`, `feedback.action_feedback`, `feedback.control_result`, `feedback.map_result` | Actions sent through `execute_action` return action feedback with the original request ID. |
+| Robot to RCS | `report.heartbeat`, `report.device_status`, `report.pose`, `report.map_info` | Live reports use QoS 0. Heartbeat and device status run every five seconds. Pose runs every second, and active map metadata is sent on change and every 15 seconds. |
+
+Supply the verified active map's local `map_id` and `map_version_id` as
+`map_id` and `map_version`. An independent `wait` action without explicit
+map fields binds to the verified active map at receipt. Supply fresh
+Unix-millisecond timestamps, unique message and task IDs, and distinct
+action IDs within each task. A navigation goal uses
+`params.pose.{x,y,yaw}` (metres and radians). Navigation timeout is optional
+and defaults to 600000 ms. A timed wait uses
+`params: {"mode":"duration","duration":3}` in seconds.
+The pilot uses the vehicle speed profile and stops the task on action failure.
+A busy robot rejects additional execute requests.
+
+Position comes from fresh `map → base_link` TF on a verified map. The sample
+time is the UTC time the bridge observed the transform. Fresh body-frame
+`/odometry/filtered` adds velocity. When localization is unavailable, pose
+reports omit coordinates and report `initializing` or `lost`. Device status
+requires fresh mission status and battery percentage plus a known charging
+state. The bridge skips the device report if those mandatory values are absent.
+
+Map reports contain metadata for the verified active bundle. To attach
+externally hosted map files, set `RCS_MAP_FILE_CATALOG` to a local JSON file
+loaded at startup. It contains an array of objects with `map_id`,
+`map_version`, and `files`. Each file has `file_id`, `file_name`,
+`file_type`, and `file_url`. Supported file types are `map_image`,
+`map_metadata`, `point_cloud`, and `topology`. A map without a catalog entry
+reports an empty file list. File transfer and coordinated 2D/3D map switching
+are separate capabilities.
 
 `RCS_PROTOCOL_VERSION` defaults to `1.0` for both directions. Synchronize
 clocks before testing: new requests are valid for 30 seconds after their
 timestamp, allowing up to five seconds of future skew. A message without a
 usable `message_id` cannot be correlated and is discarded.
 
-The bridge publishes `ack.command_ack` followed by `feedback.task_status`,
-`feedback.task_progress` and `feedback.task_result` for accepted tasks.
 The QoS 1 transport acknowledgement confirms broker-level delivery. RCS
 should retry a missing business acknowledgement with the same message ID
 and payload, and deduplicate replies by their message IDs. The bridge

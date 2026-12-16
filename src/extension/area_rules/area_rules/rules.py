@@ -9,7 +9,7 @@ import tempfile
 from datetime import datetime, timezone
 
 
-ROBOT_RADIUS = 0.27  # Circumscribed radius of the padded 0.36 m square around base_link.
+ROBOT_RADIUS = 0.39  # Encloses the 0.54 × 0.52 m chassis around base_link.
 BLOCKING_TYPES = {"keepout", "wall", "closure"}
 RULE_TYPES = BLOCKING_TYPES | {"speed"}
 

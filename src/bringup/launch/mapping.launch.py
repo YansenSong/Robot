@@ -3,7 +3,7 @@ import os
 from datetime import datetime
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetLaunchConfiguration
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, SetLaunchConfiguration, TimerAction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
@@ -16,7 +16,10 @@ def generate_launch_description():
     bringup_share = get_package_share_directory('robot_bringup')
     return LaunchDescription([
         DeclareLaunchArgument('gui', default_value='true'),
-        DeclareLaunchArgument('world', default_value=os.path.join(sim_share, 'gazebo', 'worlds', 'mini', 'mini.world')),
+        DeclareLaunchArgument('keyboard', default_value=LaunchConfiguration('gui'),
+                              choices=['true', 'false'],
+                              description='Open a GNOME Terminal for keyboard driving after IMU initialization'),
+        DeclareLaunchArgument('world', default_value=os.path.join(sim_share, 'gazebo', 'worlds', 'factory', 'factory1.world')),
         DeclareLaunchArgument('use_rviz', default_value='true'),
         # Included launch arguments share this context. Capture the outer
         # setting before Gazebo disables its own separate robot-view RViz.
@@ -44,7 +47,21 @@ def generate_launch_description():
         Node(package='tf2_ros', executable='static_transform_publisher',
              arguments=['--frame-id', 'map', '--child-frame-id', 'odom'],
              parameters=[{'use_sim_time': True}], output='screen'),
-        Node(package='rviz2', executable='rviz2', condition=IfCondition(LaunchConfiguration('mapping_use_rviz')),
-             arguments=['-d', os.path.join(bringup_share, 'rviz', 'mapping_mid360.rviz')],
-             parameters=[{'use_sim_time': True}], output='screen'),
+        # Let Gazebo create its window first so it does not cover RViz.
+        TimerAction(period=4.0, actions=[
+            Node(package='rviz2', executable='rviz2',
+                 condition=IfCondition(LaunchConfiguration('mapping_use_rviz')),
+                 arguments=['-d', os.path.join(bringup_share, 'rviz', 'mapping_mid360.rviz')],
+                 parameters=[{'use_sim_time': True}], output='screen'),
+        ]),
+        # GNOME Terminal runs outside the launch process group. The keyboard
+        # node tracks this PID and waits for /Odometry before accepting keys.
+        TimerAction(period=6.0, actions=[
+            ExecuteProcess(
+                condition=IfCondition(LaunchConfiguration('keyboard')),
+                cmd=['gnome-terminal', '--window', '--title=FAST-LIO2 | Keyboard control', '--',
+                     'env', f'MAPPING_LAUNCH_PID={os.getpid()}',
+                     'ros2', 'run', 'vehicle_control', 'arrow_key_control.py'],
+                output='screen'),
+        ]),
     ])

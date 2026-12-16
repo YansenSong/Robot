@@ -12,7 +12,8 @@ bash scripts/mapping_mini.sh
 
 Close any previous mapping/Gazebo run in the same ROS domain first. The keyboard
 script waits for the first `/Odometry` message. Keep the robot stationary while
-the IMU initializes. Arrow keys drive/steer, B changes gear, Space stops, Q exits.
+the IMU initializes. Hold up/down to drive or left/right to spin in place.
+Use +/- for speed and ]/[ for yaw rate. Space commands zero, Q exits teleop.
 
 ```bash
 # Optional loop backend (off by default):
@@ -67,16 +68,16 @@ not consumed by this mapping preset. The chassis `/imu/data` remains separate.
 
 ## Frames
 
-Robot geometry gives the internal IMU pose in `base_link` as
-`[-0.06677, 0.02410, 0.34008]` m, identity rotation. This config initializes
-IMU position at that offset, making the map origin the initial base frame,
-rather than the internal chip. Ground is therefore a little below z=0 due to
-wheel/vehicle height, as in the existing robot mapping workflow.
+The forward-facing MID-360 internal IMU is at
+`[0.11588, 0.02329, 0.59345]` m in `base_link`, pitched +90° around Y.
+Set `frames.body_in_child_pitch` in radians (default 0). The filter starts
+with the vehicle frame defining the map axes and rotates gravity into those axes.
+The nominal ground plane is 4.45 mm below the initial base frame.
 
 - Registered cloud and trajectories: `map`.
 - `/Odometry`: IMU pose, `map -> livox_imu_link` (message frames).
-- Actual dynamic TF: `odom -> base_link`, computed with the inverse IMU lever
-  arm. `robot_state_publisher` remains the sole publisher of robot internal TFs.
+- Actual dynamic TF: `odom -> base_link`, computed with the inverse IMU mount
+  transform. `robot_state_publisher` remains the sole publisher of robot internal TFs.
 - Static TF: `map -> odom` identity. Wheel EKF `publish_tf=false`; controller
   odometry TF is also off. There is one owner for `odom -> base_link`.
 

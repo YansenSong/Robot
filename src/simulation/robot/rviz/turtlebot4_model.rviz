@@ -18,7 +18,7 @@ Visualization Manager:
       Offset:
         X: 0
         Y: 0
-        Z: -0.002
+        Z: 0.00445
     - Class: rviz_default_plugins/RobotModel
       Name: TurtleBot4 with MID-360
       Enabled: true
@@ -40,12 +40,12 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 1.15
+      Distance: 1.65
       Focal Point:
         X: 0
         Y: 0
-        Z: 0.20
-      Pitch: 0.45
+        Z: 0.48
+      Pitch: 0.24
       Yaw: 0.75
       Target Frame: base_link
       Near Clip Distance: 0.01

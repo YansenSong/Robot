@@ -34,6 +34,11 @@ class CmdVelMux(Node):
         super().__init__('cmd_vel_mux')
 
         self.declare_parameter('output_topic', '/diff_drive_controller/cmd_vel')
+        self.manual_limits = (
+            self.declare_parameter('manual_forward', 1.0).value,
+            self.declare_parameter('manual_reverse', 0.5).value,
+            self.declare_parameter('manual_yaw_rate', 2.0).value,
+        )
         self.declare_parameter('max_linear_speed', 0.31)
         self.declare_parameter('max_reverse_speed', 0.20)
         self.declare_parameter('max_angular_speed', 1.90)
@@ -380,11 +385,12 @@ class CmdVelMux(Node):
                     twist.linear.x *= ratio
                     twist.angular.z *= ratio
 
-        # Clamp manual and autonomous commands to the same differential limits.
+        # Keep the original autonomous limits independent of keyboard driving.
         twist = copy.deepcopy(twist)
-        twist.linear.x = max(-self.max_reverse_speed,
-                             min(self.max_linear_speed, twist.linear.x))
-        limit = self.max_angular_speed
+        forward, reverse, limit = self.max_linear_speed, self.max_reverse_speed, self.max_angular_speed
+        if source == 'manual':
+            forward, reverse, limit = self.manual_limits
+        twist.linear.x = max(-reverse, min(forward, twist.linear.x))
         twist.angular.z = max(-limit, min(limit, twist.angular.z))
         ts = TwistStamped()
         now = time.monotonic()

@@ -45,12 +45,16 @@ class TurtleBot4ModelTest(unittest.TestCase):
             self.assertTrue(uri.startswith('package://simulation/'), uri)
             self.assertTrue((self.share / uri.removeprefix('package://simulation/')).is_file(), uri)
 
-    def test_imu_housing_cannot_support_the_robot_above_its_wheels(self):
-        mount = self.robot.find("joint[@name='gyro_joint']/origin")
-        imu_z = float(mount.get('xyz').split()[2])
-        # The shared STL reaches z=-0.1 mm in its own frame. The wheels
-        # bottom out at z=4.45 mm in base_link; the IMU must stay above them.
-        self.assertGreater(imu_z - 0.0001, 0.00445 + 0.01)
+    def test_imu_inside_chassis(self):
+        origin = self.robot.find("joint[@name='gyro_joint']/origin")
+        x, y, z = map(float, origin.get('xyz').split())
+        self.assertEqual((x, y), (0, 0))
+        self.assertAlmostEqual(z - .00445, .18)
+        mesh = self.share / 'robot/meshes/top_akm_bs_robot_meshes/gyro_link.STL'
+        heights = [z + face[i] for face in struct.iter_unpack('<12fH', mesh.read_bytes()[84:])
+                   for i in (5, 8, 11)]
+        self.assertGreater(min(heights), .147)
+        self.assertLess(max(heights), .232)
 
     def test_simulation_commands_only_the_two_drive_wheels(self):
         robot = ET.fromstring(xacro.process_file(
@@ -63,24 +67,19 @@ class TurtleBot4ModelTest(unittest.TestCase):
         for joint in control.findall('joint'):
             self.assertEqual(joint.find('command_interface').get('name'), 'velocity')
 
-    def test_camera_housing_stays_below_lidar_lowest_scan_ray(self):
-        def position(joint):
-            return [float(v) for v in self.robot.find(f"joint[@name='{joint}']/origin").get('xyz').split()]
-        camera = position('camera_joint')
-        laser = position('laser_joint')
-        mesh = self.share / 'robot/meshes/top_akm_bs_robot_meshes/camera_link.STL'
-        data = mesh.read_bytes()
-        triangles = struct.unpack_from('<I', data, 80)[0]
-        vertices = [struct.unpack_from('<fff', data, 84 + i * 50 + 12 + j * 12)
-                    for i in range(triangles) for j in range(3)]
-        bounds = [(min(v[a] for v in vertices) + camera[a],
-                   max(v[a] for v in vertices) + camera[a]) for a in range(3)]
-        # Use the farthest AABB corner, not just mesh vertices, for a
-        # conservative guarantee covering the surfaces between vertices.
-        farthest = max(math.hypot(x-laser[0], y-laser[1])
-                       for x in bounds[0] for y in bounds[1])
-        lowest_ray_z = laser[2] - math.tan(math.radians(7)) * farthest
-        self.assertLess(bounds[2][1], lowest_ray_z - .005)
+    def test_mast_and_forward_lidar_from_wheel_contact(self):
+        def origin(name):
+            return self.robot.find(f"joint[@name='{name}']/origin")
+
+        def z(name):
+            return float(origin(name).get('xyz').split()[2])
+
+        wheel = self.robot.find("link[@name='left_wheel']/collision/geometry/cylinder")
+        ground = z('wheel_drop_left_joint') - float(wheel.get('radius'))
+        cap = self.robot.find("link[@name='mast_cap']/visual/geometry/box")
+        self.assertAlmostEqual(z('mast_cap_joint') + float(cap.get('size').split()[2])/2 - ground, 1.)
+        self.assertAlmostEqual(z('laser_joint') - ground, .6)
+        self.assertEqual(list(map(float, origin('laser_joint').get('rpy').split())), [0, math.pi/2, 0])
 
     def test_sensor_configuration_is_shared_and_only_mounts_are_overridden(self):
         def mount(robot, name):
@@ -88,7 +87,7 @@ class TurtleBot4ModelTest(unittest.TestCase):
         original = ET.fromstring(xacro.process_file(str(self.share / 'robot/xacro/robot.xacro')).toxml())
         self.assertEqual(mount(original, 'laser_joint'), '-0.07777 0.00081 0.3842')
         self.assertEqual(mount(original, 'camera_joint'), '0.31239 -3.77e-05 0.1347')
-        self.assertEqual(mount(self.robot, 'laser_joint'), '-0.04 0 0.397')
+        self.assertEqual(mount(self.robot, 'laser_joint'), '0.16 0 0.60445')
         self.assertEqual(mount(self.robot, 'camera_joint'), '0.13 0 0.325')
         for name in ['mid360_lidar', 'mid360_internal_imu', 'depth_camera_controller', 'imu_plugin']:
             source = original.find(f".//plugin[@name='{name}']")

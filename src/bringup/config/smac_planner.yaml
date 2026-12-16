@@ -1,4 +1,4 @@
-# Differential drive: Smac2D with a circle enclosing the padded 0.36 m DUNE square.
+# Differential drive: Smac2D with a circle enclosing the 0.54 × 0.52 m chassis.
 planner_server:
   ros__parameters:
     use_sim_time: true
@@ -46,7 +46,7 @@ global_costmap:
         inflation_radius: 0.55
         cost_scaling_factor: 5.0
       always_send_full_costmap: true
-      robot_radius: 0.27
+      robot_radius: 0.39
 map_server:
   ros__parameters:
     use_sim_time: true

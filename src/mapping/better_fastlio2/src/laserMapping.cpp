@@ -2065,7 +2065,12 @@ int main(int argc, char **argv)
     if (body_in_child.size()!=3 || initial_position.size()!=3)
         throw std::runtime_error("IMU/TF translations require three values");
     child_from_body.translation()=Eigen::Vector3d(body_in_child[0],body_in_child[1],body_in_child[2]);
+    // The initial vehicle frame defines the map axes.
+    double mount_pitch;
+    nh.param<double>("frames/body_in_child_pitch",mount_pitch,0.0);
+    child_from_body.linear()=Eigen::AngleAxisd(mount_pitch,Eigen::Vector3d::UnitY()).toRotationMatrix();
     auto initial_state=kf.get_x();
+    initial_state.rot=SO3(child_from_body.rotation());
     initial_state.pos=Eigen::Vector3d(initial_position[0],initial_position[1],initial_position[2]);
     kf.change_x(initial_state);
 

@@ -77,12 +77,14 @@
     frames.body: livox_imu_link
     frames.tf_parent: odom
     frames.tf_child: base_link
+    # R_y(pi/2) * [0.011, 0.02329, -0.04412] + laser mount
+    frames.body_in_child_pitch: 1.5707963267948966
     frames.body_in_child_T:
-    - -0.029
+    - 0.11588
     - 0.02329
-    - 0.35288
+    - 0.59345
     mapping.initial_imu_position:
-    - -0.029
+    - 0.11588
     - 0.02329
-    - 0.35288
+    - 0.59345
     publish.tf_en: true

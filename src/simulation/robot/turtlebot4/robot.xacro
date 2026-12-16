@@ -1,16 +1,38 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="turtlebot4_mid360">
-  <!-- Mounting proposal for the existing sensors on the Standard upper plate.
-       Plate top is about 0.348 m above base_link; MID-360 optical origin is
-       47 mm above its housing base. These are not official TB4 extrinsics. -->
+  <!-- Wheel contact is at base_link z=0.00445. Rotate sensor +Z to chassis +X. -->
   <xacro:arg name="simulation" default="false"/>
-  <xacro:arg name="laser_mount_xyz" default="-0.04 0 0.397"/>
-  <!-- Camera sits below the plate so its full housing clears the -7 degree lidar rays. -->
+  <xacro:arg name="laser_mount_xyz" default="0.16 0 0.60445"/>
+  <xacro:arg name="laser_mount_rpy" default="0 1.5707963267948966 0"/>
   <xacro:arg name="camera_mount_xyz" default="0.13 0 0.325"/>
-  <xacro:arg name="imu_mount_xyz" default="0 0 0.08"/>
+  <xacro:arg name="imu_mount_xyz" default="0 0 0.18445"/>
   <xacro:include filename="$(find simulation)/robot/xacro/common_properties.xacro"/>
   <xacro:include filename="$(find simulation)/robot/turtlebot4/chassis.urdf.xacro"/>
   <xacro:include filename="$(find simulation)/robot/xacro/sensors.xacro"/>
+  <!-- Lightweight box sections. Estimated masses, dimensions in metres. -->
+  <xacro:macro name="mast_part" params="name xyz x y z m color">
+    <joint name="${name}_joint" type="fixed">
+      <parent link="base_link"/><child link="${name}"/>
+      <origin xyz="${xyz}"/>
+    </joint>
+    <link name="${name}">
+      <visual>
+        <geometry><box size="${x} ${y} ${z}"/></geometry>
+        <material name="${name}_finish"><color rgba="${color} 1"/></material>
+      </visual>
+      <collision><geometry><box size="${x} ${y} ${z}"/></geometry></collision>
+      <inertial>
+        <mass value="${m}"/>
+        <inertia ixx="${m*(y*y+z*z)/12}" iyy="${m*(x*x+z*z)/12}" izz="${m*(x*x+y*y)/12}"
+                 ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+  </xacro:macro>
+  <xacro:mast_part name="mast_foot" xyz="0 0 0.35327" x="0.11" y="0.11" z="0.008" m="0.15" color="0.22 0.27 0.33"/>
+  <xacro:mast_part name="mast" xyz="0 0 0.67586" x="0.05" y="0.05" z="0.63718" m="0.65" color="0.62 0.69 0.76"/>
+  <xacro:mast_part name="mast_cap" xyz="0 0 0.99945" x="0.054" y="0.054" z="0.01" m="0.02" color="0.18 0.22 0.28"/>
+  <xacro:mast_part name="lidar_arm" xyz="0.065 0 0.60445" x="0.08" y="0.04" z="0.04" m="0.09" color="0.45 0.52 0.60"/>
+  <xacro:mast_part name="lidar_flange" xyz="0.109 0 0.60445" x="0.008" y="0.075" z="0.075" m="0.08" color="0.22 0.27 0.33"/>
   <xacro:if value="$(arg simulation)">
     <xacro:include filename="$(find simulation)/robot/turtlebot4/control.xacro"/>
   </xacro:if>

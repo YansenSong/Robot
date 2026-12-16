@@ -63,6 +63,7 @@ class FakeMux(MODULE.CmdVelMux):
     rules_hold_timeout = 0.5
     rules_hold = True
     rules_hold_received_at = None
+    manual_limits = (1.0, 0.5, 2.0)
     max_acceleration = 100.0
     max_linear_speed = 1.0
     max_reverse_speed = 1.0
@@ -106,8 +107,9 @@ class MissionHoldTest(unittest.TestCase):
             mux.max_linear_speed = 0.31
             mux.max_reverse_speed = 0.20
             mux.max_angular_speed = 1.90
-            for v, w, expected_v, expected_w in [(2.0, 3.0, 0.31, 1.90),
-                                                (-2.0, -3.0, -0.20, -1.90)]:
+            forward, reverse, yaw = mux.manual_limits if source == 'manual' else (0.31, 0.20, 1.90)
+            for v, w, expected_v, expected_w in [(2.0, 3.0, forward, yaw),
+                                                (-2.0, -3.0, -reverse, -yaw)]:
                 command = Twist()
                 command.linear.x, command.angular.z = v, w
                 getattr(mux, f'{source}_callback')(command)
