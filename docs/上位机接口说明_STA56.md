@@ -203,7 +203,7 @@
 3. 配置工控机 192.168.5.11/24，连接 STM32 专用网口，放行 UDP 5001。
 4. 只收状态，不下发任何控制。本仓库自带两个只监听、不发送的工具：
    - `./scripts/show_feedback.py` —— 解码打印 56 字节回传字段（`--raw` 看原始字节）
-   - `./scripts/start_vehicle.sh status` —— 只起 `stm32_status` 接收节点
+   - `ros2 launch motion_interface motion_interface.launch.py enable_command_gate:=false enable_stm32_bridge:=false enable_status_receiver:=true` —— 只起 `stm32_status` 接收节点
 
    应收到约 50Hz 的 `sta__`；接收端检查长度/头/版本/累加和，实际测量字段应显示 INVALID（`ValidFlags` 对应位为 0）。
 5. 若需验证控制接收，在执行器已断开的台架运行 probe：每 20ms 下发一帧 disable、速度 0、`enable_mask=0` 的 cmd__。

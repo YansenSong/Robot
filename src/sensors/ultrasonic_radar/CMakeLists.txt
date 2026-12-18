@@ -8,4 +8,6 @@ install(PROGRAMS s21c_ultrasonic_node.py
   RENAME s21c_ultrasonic_node)
 install(FILES s21c_serial_check.py DESTINATION lib/${PROJECT_NAME})
 
+install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
+
 ament_package()

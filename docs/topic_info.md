@@ -60,7 +60,7 @@ stm32_status
 `stm32_status` 是纯被动节点，因此可以单独启动做台架验收：
 
 ```bash
-./scripts/start_vehicle.sh status    # 只收状态，不下发任何控制
+ros2 launch motion_interface motion_interface.launch.py enable_command_gate:=false enable_stm32_bridge:=false enable_status_receiver:=true    # 只收状态，不下发任何控制
 ```
 
 字段偏移、单位、有效位与枚举见 `docs/上位机接口说明_STA56.md`（权威，cmd__ 发送方向

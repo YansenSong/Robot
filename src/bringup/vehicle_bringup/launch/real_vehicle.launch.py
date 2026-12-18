@@ -124,8 +124,7 @@ def generate_launch_description():
             ),
             description=(
                 'Path to the motion_interface STM32 bridge YAML. Defaults to '
-                'the installed copy; scripts/start_vehicle.sh overrides it '
-                'with the workspace-local file.'
+                'the installed copy.'
             ),
         ),
         DeclareLaunchArgument(
@@ -135,8 +134,7 @@ def generate_launch_description():
             ),
             description=(
                 'Path to the motion_interface sta__ receiver YAML. Defaults to '
-                'the installed copy; scripts/start_vehicle.sh overrides it '
-                'with the workspace-local file.'
+                'the installed copy.'
             ),
         ),
     ]

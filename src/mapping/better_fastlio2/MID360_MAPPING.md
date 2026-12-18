@@ -27,15 +27,15 @@ ros2 launch vehicle_bringup mapping.launch.py --show-args
 
 ## 启动
 
-在仓库根目录选择一种模式。启动后静止等待 IMU 初始化。
+先运行 `./scripts/start_sensors.sh`，再在另一终端选择一种模式。启动后静止等待 IMU 初始化。
 
 ```bash
-bash scripts/start_vehicle.sh mapping
-MAPPING_IMU=lpms bash scripts/start_vehicle.sh mapping
-MAPPING_START_DRIVER=false MAPPING_RVIZ=false bash scripts/start_vehicle.sh mapping
+./scripts/start_mapping.sh
+MAPPING_IMU=lpms ./scripts/start_mapping.sh
+MAPPING_RVIZ=false ./scripts/start_mapping.sh
 ```
 
-第三条命令用于已运行传感器驱动的情况，不启动任何传感器。
+第三条命令关闭 RViz。
 只启动算法也可运行 `ros2 launch better_fastlio2 mapping_mid360.launch.py`。
 默认使用系统时间，关闭软件同步，时间偏移为零。回环默认关闭，可用
 `MAPPING_LOOP_CLOSURE=true` 开启。建图不启动底盘控制。

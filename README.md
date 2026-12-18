@@ -70,16 +70,16 @@ vehicle:
 ## 4. 实车启动入口
 
 ```bash
-./scripts/start_vehicle.sh lidar
-./scripts/start_vehicle.sh imu
-./scripts/start_vehicle.sh bridge
-./scripts/start_vehicle.sh all
+# 终端一，保持运行。启动 MID-360s 和 S21C，不启动底盘控制。
+./scripts/start_sensors.sh
+# 终端二，启动建图
+./scripts/start_mapping.sh
 ```
 
-启动 Smac Hybrid-A* + NeuPAN 导航：
+保持传感器运行，停止建图后可启动 Smac Hybrid-A* + NeuPAN 导航（含外置 LPMS 和底盘控制）：
 
 ```bash
-./scripts/start_vehicle.sh nav maps/<map_name>
+./scripts/start_navigation.sh maps/my_map
 ```
 
 ## 5. 统一实车控制接口
@@ -118,34 +118,48 @@ Smac + NeuPAN 从根目录 `config/vehicle.yaml` 获取最小转弯半径、车�
 
 导航栈使用 LIORF 先验地图定位。**实车导航前请重新测量 MID-360s 的安装位姿和相对 LPMS 的外参。** `config/vehicle.yaml` 中 `sensor_mounting.lidar` 和 `sensor_extrinsics.lidar_to_imu` 暂存旧禾赛数值，状态为 `NOT VERIFIED`，会阻止使用旧参数启动导航。单独查看雷达和建图不依赖这些参数。
 
-建图使用 **MID-360s + 内置 IMU**，默认启动 Livox 驱动、Better FAST-LIO2 和 RViz，不启动底盘控制。主机雷达网口 IP 为 `192.168.1.5`，雷达 IP 为 `192.168.1.180`。启动时保持静止，IMU 初始化完成后再推车。
+### 7.1 启动建图（先在另一终端运行 `./scripts/start_sensors.sh`）
+
+建图使用 **MID-360s + 内置 IMU**，复用已运行的 Livox 驱动，启动 Better FAST-LIO2 和 RViz，不启动底盘控制。主机雷达网口 IP 为 `192.168.1.5`，雷达 IP 为 `192.168.1.180`。启动时保持静止，IMU 初始化完成后再推车。
 
 ```bash
-bash scripts/start_vehicle.sh mapping
+cd ~/AckermannRobot
+./scripts/start_mapping.sh
 # 可选，外置 LPMS-IG1（仅适用于参考工程中的安装关系）
-MAPPING_IMU=lpms bash scripts/start_vehicle.sh mapping
+MAPPING_IMU=lpms ./scripts/start_mapping.sh
 ```
 
-两条命令任选其一。已有驱动发布话题时可设置 `MAPPING_START_DRIVER=false`。详细参数、外参和测试见 [MID-360s 实车建图](src/mapping/better_fastlio2/MID360_MAPPING.md)。导航通过 `mid360_nav_cloud` 生成带 ring/time 的 `/lidar_points`，定位仍使用外置 LPMS。
+第一条命令检测到已有建图节点时只打开 RViz。详细参数、外参和测试见 [MID-360s 实车建图](src/mapping/better_fastlio2/MID360_MAPPING.md)。导航通过 `mid360_nav_cloud` 生成带 ring/time 的 `/lidar_points`，定位仍使用外置 LPMS。
 
-存图与转图：
+### 7.2 保存点云地图（终端二）
+
+完成采集后停稳车辆，**保持建图节点运行，先保存地图，再按 Ctrl+C**。另开一个终端执行以下命令。每次使用新的时间戳目录，避免覆盖已有地图。
 
 ```bash
+cd ~/AckermannRobot
 source /opt/ros/humble/setup.bash
 source install/setup.bash
-# 服务直接写入目标目录。为每次建图指定新目录，避免覆盖已有地图。
 map_dir="maps/$(date +%Y%m%d_%H%M%S)"
 ros2 service call /save_map better_fastlio2/srv/SaveMap \
   "{resolution: 0.2, destination: '$PWD/$map_dir'}"
-# 确认 success 为 true 后执行
-bash scripts/pcd_to_map.sh "$map_dir"
+ls -lh "$map_dir/GlobalMap.pcd"
 ```
 
-`pcd2gridmap` 是普通 CMake 工程，首次使用前需要编译：
+确认服务返回 `success=True` 且 `GlobalMap.pcd` 文件大小大于零后，回到启动建图节点的终端按 `Ctrl+C`。若返回 `success=False`，请保留建图进程，检查是否已生成关键帧及目标目录是否可写，再重试。
+
+### 7.3 转换为二维导航地图（可选）
+
+在终端二继续操作，沿用上一步的 `map_dir`。首次使用前编译转换工具。
 
 ```bash
 cmake -S third_party/pcd2pgm -B third_party/pcd2pgm/build
 cmake --build third_party/pcd2pgm/build
+```
+
+执行以下命令，在点云地图所在目录生成 `map.pgm` 和 `map.yaml`。
+
+```bash
+bash scripts/pcd_to_map.sh "$map_dir"
 ```
 
 ## 8. 地图

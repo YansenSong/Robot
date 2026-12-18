@@ -9,10 +9,10 @@ planning bridge, point-cloud scan conversion, RViz, and NeuPAN. NeuPAN runs in
 the `neupan` Conda environment through the repository script
 `scripts/run_neupan.sh`.
 
-The recommended entry point is:
+Keep `./scripts/start_sensors.sh` running and start navigation in another terminal.
 
 ```bash
-./scripts/start_vehicle.sh nav maps/<map_name>
+./scripts/start_navigation.sh maps/my_map
 ```
 
 Direct launch:

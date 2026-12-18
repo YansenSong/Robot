@@ -209,6 +209,7 @@ def generate_launch_description():
     arguments = [
         DeclareLaunchArgument('project_dir', default_value=os.getcwd()),
         DeclareLaunchArgument('start_hardware', default_value='false'),
+        DeclareLaunchArgument('enable_lidar', default_value='true'),
         DeclareLaunchArgument('rules_odom_topic', default_value='/odom'),
         DeclareLaunchArgument('enable_inspection_adapter', default_value='false'),
         DeclareLaunchArgument('map', default_value=''),
@@ -256,7 +257,7 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('start_hardware')),
         launch_arguments={
             'vehicle_config': vehicle_config,
-            'enable_lidar': 'true',
+            'enable_lidar': LaunchConfiguration('enable_lidar'),
             'lidar_config': LaunchConfiguration('lidar_config'),
             'lidar_rviz': 'false',
             'lidar_xfer_format': '1',
