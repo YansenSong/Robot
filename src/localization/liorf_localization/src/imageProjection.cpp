@@ -116,7 +116,9 @@ public:
         subOdom = create_subscription<nav_msgs::msg::Odometry>(odomTopic+"_incremental", QosPolicy(history_policy, reliability_policy),
                     std::bind(&ImageProjection::odometryHandler, this, std::placeholders::_1));
 
-        subLaserCloud = create_subscription<sensor_msgs::msg::PointCloud2>(pointCloudTopic, QosPolicy(history_policy, reliability_policy), 
+        // Sensor subscriptions must accept best-effort MID-360 clouds as well
+        // as reliable publishers. Keep internal localization outputs reliable.
+        subLaserCloud = create_subscription<sensor_msgs::msg::PointCloud2>(pointCloudTopic, rclcpp::SensorDataQoS(),
                     std::bind(&ImageProjection::cloudHandler, this, std::placeholders::_1));
 
         pubExtractedCloud = create_publisher<sensor_msgs::msg::PointCloud2>( "liorf_localization/deskew/cloud_deskewed", QosPolicy(history_policy, reliability_policy));
@@ -208,6 +210,12 @@ public:
 
     bool cachePointCloud(const sensor_msgs::msg::PointCloud2::SharedPtr laserCloudMsg)
     {
+        // Empty MID-360 frames are valid when no returns are detected.
+        // Reject them before buffering or accessing a point timestamp.
+        if (laserCloudMsg->width == 0 || laserCloudMsg->height == 0 ||
+            laserCloudMsg->data.empty())
+            return false;
+
         // cache point cloud
         cloudQueue.push_back(*laserCloudMsg);
         if (cloudQueue.size() <= 2)
@@ -275,6 +283,9 @@ public:
             RCLCPP_ERROR_STREAM(get_logger(), "Unknown sensor type: " << int(sensor));
             rclcpp::shutdown();
         }
+
+        if (laserCloudIn->empty())
+            return false;
 
         // get timestamp
         cloudHeader = currentCloudMsg.header;

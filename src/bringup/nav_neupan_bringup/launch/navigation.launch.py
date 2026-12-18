@@ -88,6 +88,11 @@ def _load_lidar_mounting(vehicle_config):
             raise RuntimeError(f'vehicle.planning.footprint.{field} must be > 0.02 m')
         body[field] = float(value)
 
+    padding = footprint.get('padding')
+    if (isinstance(padding, bool) or not isinstance(padding, (int, float))
+            or not math.isfinite(padding) or padding < 0):
+        raise RuntimeError('vehicle.planning.footprint.padding must be non-negative')
+
     # static_transform_publisher takes radians, and the --flag form is used
     # deliberately: the legacy positional form is
     #   x y z YAW pitch ROLL frame_id child_frame_id
@@ -108,6 +113,8 @@ def _load_lidar_mounting(vehicle_config):
     return {
         'min_height': min_height,
         'body': body,
+        'radius': math.hypot(max(body['front_extent'], body['rear_extent']) + padding,
+                             body['half_width'] + padding),
         'height_in_base': numbers['height_above_ground'] - float(base_height),
         'tf': tf,
         'base_frame': base_frame,
@@ -140,6 +147,7 @@ def _scan_node(context):
             parameters=[{
                 'use_sim_time': LaunchConfiguration('use_sim_time'),
                 'robot_frame': layout['base_frame'],
+                'robot_radius': layout['radius'],
                 'odom_topic': LaunchConfiguration('rules_odom_topic'),
             }],
         ),
@@ -201,7 +209,7 @@ def generate_launch_description():
     arguments = [
         DeclareLaunchArgument('project_dir', default_value=os.getcwd()),
         DeclareLaunchArgument('start_hardware', default_value='false'),
-        DeclareLaunchArgument('rules_odom_topic', default_value='/liorf_localization/mapping/odometry'),
+        DeclareLaunchArgument('rules_odom_topic', default_value='/odom'),
         DeclareLaunchArgument('enable_inspection_adapter', default_value='false'),
         DeclareLaunchArgument('map', default_value=''),
         DeclareLaunchArgument('map_pgm', default_value=''),

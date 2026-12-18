@@ -2,11 +2,11 @@ import { describe, expect, test } from "vitest";
 
 import { AppConfig } from "./index";
 
-describe("simulation topic contract", () => {
-  test("matches the nav_liorf_neupan simulation outputs", () => {
+describe("vehicle topic contract", () => {
+  test("matches the real vehicle outputs", () => {
     expect(AppConfig.SCAN_TOPIC).toBe("/scan");
-    expect(AppConfig.ROBOT_POSE_TOPIC).toBe("/odometry/filtered");
-    expect(AppConfig.ROBOT_VELOCITY_TOPIC).toBe("/odometry/filtered");
+    expect(AppConfig.ROBOT_POSE_TOPIC).toBe("/odom");
+    expect(AppConfig.ROBOT_VELOCITY_TOPIC).toBe("/odom");
     expect(AppConfig.LOCALIZATION_POSE_TOPIC).toBe(
       "/liorf_localization/mapping/odometry",
     );

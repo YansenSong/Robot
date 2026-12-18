@@ -14,10 +14,11 @@ from nav_msgs.msg import OccupancyGrid, Odometry
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
+from rclpy.qos import qos_profile_sensor_data
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from .rules import BLOCKING_TYPES, ROBOT_RADIUS, RuleStore, covers, map_key, occupancy_map_id, rasterize, yaw_of
+from .rules import BLOCKING_TYPES, ROBOT_RADIUS, RuleStore, active, covers, map_key, occupancy_map_id, rasterize, yaw_of
 
 
 LATCHED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
@@ -30,6 +31,7 @@ class AreaRules(Node):
         default_path = Path.home() / ".local/share/ackermann_robot/area_rules.json"
         self.declare_parameter("storage_path", str(default_path))
         self.declare_parameter("robot_frame", "rear_axle_link")
+        self.robot_radius = self.declare_parameter("robot_radius", ROBOT_RADIUS).value
         self.store = RuleStore(self.get_parameter("storage_path").value)
         self.robot_frame = self.get_parameter("robot_frame").value
         self.grid = None
@@ -62,7 +64,7 @@ class AreaRules(Node):
         self.create_subscription(String, "/localization/map_bundle", self.on_bundle, LATCHED)
         self.create_subscription(String, "/area_rules/command", self.on_command, 10)
         self.create_subscription(String, "/navigation/rules_status", self.on_navigation_status, 10)
-        self.create_subscription(Odometry, self.get_parameter("odom_topic").value, self.on_odom, 10)
+        self.create_subscription(Odometry, self.get_parameter("odom_topic").value, self.on_odom, qos_profile_sensor_data)
         self.create_timer(0.1, self.publish_control)
         self.create_timer(0.25, self.check_expiry)
         self.create_timer(1.0, self.publish_state)
@@ -134,7 +136,7 @@ class AreaRules(Node):
             self.navigation_status_at = None
 
     def on_odom(self, message):
-        speed = message.twist.twist.linear.x
+        speed = math.hypot(message.twist.twist.linear.x, message.twist.twist.linear.y)
         self.actual_speed = speed if math.isfinite(speed) else None
         self.odom_received_at = time.monotonic()
 
@@ -174,7 +176,7 @@ class AreaRules(Node):
         mask.header.frame_id = self.grid.header.frame_id or "map"
         mask.header.stamp = self.get_clock().now().to_msg()
         mask.info = copy.deepcopy(self.grid.info)
-        mask.data = rasterize(mask.info, self.rules)
+        mask.data = rasterize(mask.info, self.rules, self.robot_radius)
         self.mask_pub.publish(mask)
         self.mask_stamp = {"sec": mask.header.stamp.sec, "nanosec": mask.header.stamp.nanosec}
         self.navigation_status = None
@@ -238,6 +240,7 @@ class AreaRules(Node):
             self.publish_state()
 
     def publish_control(self):
+        active_rules = [rule for rule in self.rules if active(rule)]
         control = {"ready": False, "stop": True, "speed_limit": None, "map_key": self.key}
         if self.navigation_applied() and self.actual_speed is not None and (
             self.odom_received_at is not None and time.monotonic() - self.odom_received_at <= 0.5
@@ -263,16 +266,16 @@ class AreaRules(Node):
                            position.y + direction * offset * math.sin(heading))
                           for direction in directions
                           for offset in (i * 0.1 for i in range(int(horizon / 0.1) + 2))]
-                stop = any(covers(rule, x, y, ROBOT_RADIUS)
+                stop = any(covers(rule, x, y, self.robot_radius)
                            and distance <= speed * reaction + speed * speed / (2.0 * decel) + 0.2
-                           for rule in self.rules if rule["type"] in BLOCKING_TYPES
+                           for rule in active_rules if rule["type"] in BLOCKING_TYPES
                            for distance, x, y in points)
                 limits = []
-                for rule in self.rules:
+                for rule in active_rules:
                     if rule["type"] != "speed":
                         continue
                     first = next((distance for distance, x, y in points
-                                  if covers(rule, x, y, ROBOT_RADIUS)), None)
+                                  if covers(rule, x, y, self.robot_radius)), None)
                     if first is not None:
                         available = max(0.0, first - speed * reaction)
                         limits.append(math.sqrt(rule["limit_mps"] ** 2 + 2 * decel * available))
@@ -280,8 +283,8 @@ class AreaRules(Node):
                                speed_limit=min(limits) if limits else None,
                                actual_speed_mps=self.actual_speed,
                                configured_speed_limit_mps=min(
-                                   (rule["limit_mps"] for rule in self.rules if rule["type"] == "speed"
-                                    and covers(rule, position.x, position.y, ROBOT_RADIUS)),
+                                   (rule["limit_mps"] for rule in active_rules if rule["type"] == "speed"
+                                    and covers(rule, position.x, position.y, self.robot_radius)),
                                    default=None))
             except TransformException:
                 pass

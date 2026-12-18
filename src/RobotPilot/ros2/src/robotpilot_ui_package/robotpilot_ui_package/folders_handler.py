@@ -20,6 +20,8 @@ from nav_msgs.msg import Odometry
 from std_msgs.msg import String, Empty
 from robotpilot_ui_msgs.msg import ArrayPoseStampedWithCovariance
 from nav2_msgs.srv import LoadMap
+from .management_worker import ManagementWorker
+from .data_paths import setting
 
 class UIFoldersHandler(Node):
     def __init__(self):
@@ -57,11 +59,12 @@ class UIFoldersHandler(Node):
             if project_root and os.path.isdir(project_root)
             else None
         )
-        self.maps_folder = (
+        default_maps_folder = (
             os.path.join(self.project_maps_folder, 'ui')
             if self.project_maps_folder
             else os.path.join(package_share_dir, 'maps')
         )
+        self.maps_folder = os.path.expanduser(setting("MAP_ROOT", default_maps_folder))
         self.routs_folder = os.path.join(package_share_dir, 'paths')
         self.route_store_folder = os.path.join(
             os.path.expanduser(os.environ.get('ROS_HOME', '~/.ros')),
@@ -103,6 +106,8 @@ class UIFoldersHandler(Node):
         self._save_map_busy = False
         self._map_switch_pending = False
 
+        self.management_worker = ManagementWorker(self, 'map')
+
         # Connect to the map_server already managed by Nav2's lifecycle manager.
         self.change_map_cli = self.create_client(LoadMap, '/map_server/load_map')
         self.get_logger().info('Checking map_server availability...')
@@ -116,6 +121,11 @@ class UIFoldersHandler(Node):
     # ── Helpers ──────────────────────────────────────────────────────────────
 
     def _pub(self, text: str):
+        if getattr(self, "management_worker", None):
+            self.management_worker.last_message = text
+            if self.management_worker.current:
+                self.management_worker.journal.update(
+                    self.management_worker.robot_id, self.management_worker.current, "running", text, phase="executing")
         self.ui_pub.publish(String(data=text))
 
     def _pub_nav_data(self):
@@ -427,6 +437,10 @@ class UIFoldersHandler(Node):
         except Exception as e:
             self.get_logger().error(f"Error in save_map_func: {e}")
             self._pub(f"Map save failed: {e}")
+            if "future" in locals() and getattr(self, "management_worker", None):
+                self.management_worker.complete(False, str(e), unknown=True)
+            self._save_map_busy = False
+            return False
 
     def _finish_lio_map_save(self, future, staging, map_base, route_folder, converter, name):
         try:
@@ -437,6 +451,10 @@ class UIFoldersHandler(Node):
             pcd = os.path.join(saved_dir, 'GlobalMap.pcd')
             if not os.path.isfile(pcd):
                 raise RuntimeError(f'Better FAST-LIO2 did not create {pcd}')
+            worker = getattr(self, "management_worker", None)
+            if worker and worker.current:
+                worker.journal.update(worker.robot_id, worker.current, "running",
+                                      "Converting point cloud to 2D map", phase="converting")
 
             prefix = os.path.join(staging, name)
             result = subprocess.run(
@@ -461,9 +479,13 @@ class UIFoldersHandler(Node):
             os.makedirs(route_folder, exist_ok=True)
             self._pub_nav_data()
             self._pub(f'Map saved "{name}"')
+            if getattr(self, "management_worker", None):
+                self.management_worker.complete(True, "Map saved", {"map": name})
         except Exception as error:
             self.get_logger().error(f'Map save failed: {error}')
             self._pub(f'Map save failed: {error}')
+            if getattr(self, "management_worker", None):
+                self.management_worker.complete(False, str(error), unknown=True)
         finally:
             self._save_map_busy = False
 
@@ -793,6 +815,10 @@ class UIFoldersHandler(Node):
     # ── UI command dispatcher ─────────────────────────────────────────────────
 
     def ui_callback(self, data: String):
+        worker = getattr(self, "management_worker", None)
+        if worker and worker.busy():
+            self._pub("Map operation rejected: a management operation needs completion or reconciliation.")
+            return
         self.get_logger().info(f"COMMAND RECEIVED: {data}")
         try:
             command = data.data.split("/")
@@ -921,6 +947,8 @@ class UIFoldersHandler(Node):
                     self._pub(
                         f"Map switch failed: MapServer returned result {response.result}."
                     )
+                    if getattr(self, "management_worker", None):
+                        self.management_worker.complete(False, "MapServer rejected map load")
                     return
 
                 map_server_loaded = True
@@ -933,6 +961,8 @@ class UIFoldersHandler(Node):
                     f'Map loaded "{group}/{map_label}" (2D map only; '
                     "the LIORF 3D prior is unchanged)."
                 )
+                if getattr(self, "management_worker", None):
+                    self.management_worker.complete(True, "2D map loaded", {"group": group, "map": map_label, "scope": "2d_map_only"})
             except Exception as error:
                 self._discard_staged_selection(staged_selection)
                 self.get_logger().error(f"Map load response handling failed: {error}")
@@ -943,10 +973,14 @@ class UIFoldersHandler(Node):
                     )
                 else:
                     self._pub(f"Map switch failed: {error}")
+                if getattr(self, "management_worker", None):
+                    self.management_worker.complete(False, str(error), unknown=True)
 
         try:
             future.add_done_callback(finish_load)
         except Exception as error:
+            if getattr(self, "management_worker", None):
+                self.management_worker.complete(False, str(error), unknown=True)
             self._map_switch_pending = False
             self._discard_staged_selection(staged_selection)
             self._pub(f"Map switch failed: {error}")

@@ -19,6 +19,7 @@ from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Empty, String
+from .management_worker import ManagementWorker
 
 
 class RouteStore(Node):
@@ -70,6 +71,9 @@ class RouteStore(Node):
         self.waypoints_pub = self.create_publisher(
             ArrayPoseStampedWithCovariance, "/WayPoints_topic", 1
         )
+        self.draft_pub = self.create_publisher(String, "/management/routes/draft", 10)
+        self.create_timer(1.0, self._publish_draft)
+        self.management_worker = ManagementWorker(self, "route")
         self.get_logger().info(
             f"Route storage: {self.routes_root} (routes follow the active /map)"
         )
@@ -231,6 +235,16 @@ class RouteStore(Node):
         }
         self.nav_data_pub.publish(String(data=json.dumps(response)))
 
+    def _publish_draft(self):
+        self.draft_pub.publish(String(data=json.dumps({
+            "map_id": self.map_key or None, "map_version_id": self.map_key or None,
+            "group": self.map_group, "map": self.map_name,
+            "route": self._active_route(),
+            "waypoints": [{"x": p[0], "y": p[1],
+                           "yaw": math.atan2(2 * p[6] * p[5], 1 - 2 * p[5] ** 2),
+                           "wait_seconds": p[8] * 3600 + p[9] * 60} for p in self.waypoints],
+        }, allow_nan=False)))
+
     def _publish_waypoints(self) -> None:
         message = ArrayPoseStampedWithCovariance()
         for row in self.waypoints:
@@ -247,6 +261,8 @@ class RouteStore(Node):
                 pose.pose.covariance[index] = value
             message.poses.append(pose)
         self.waypoints_pub.publish(message)
+        if hasattr(self, "draft_pub"):
+            self._publish_draft()
 
     def _on_request(self, _msg: Empty) -> None:
         self._publish_catalog()
@@ -331,6 +347,10 @@ class RouteStore(Node):
             self._publish_plan_response(request_id, error=str(exc))
 
     def _on_new_waypoint(self, msg: PoseWithCovarianceStamped) -> None:
+        worker = getattr(self, "management_worker", None)
+        if worker and worker.busy():
+            self._publish_message("Route point rejected: management operation in progress.")
+            return
         if not self.map_key:
             self._publish_message("Waiting for the active simulation map before saving route points.")
             return
@@ -367,9 +387,15 @@ class RouteStore(Node):
                     self.get_logger().warning(f"Skipping invalid route row {line_number}: {path}")
 
     def _publish_message(self, text: str) -> None:
+        if getattr(self, "management_worker", None):
+            self.management_worker.last_message = text
         self.ui_message_pub.publish(String(data=text))
 
-    def _on_operation(self, msg: String) -> None:
+    def _on_operation(self, msg: String):
+        worker = getattr(self, "management_worker", None)
+        if worker and worker.busy():
+            self._publish_message("Route operation rejected: a management operation needs completion or reconciliation.")
+            return False
         operation, _, payload = msg.data.partition("/")
         try:
             data = json.loads(payload) if payload else {}
@@ -479,9 +505,12 @@ class RouteStore(Node):
                     self._delete_map_routes(group)
             else:
                 self.get_logger().warning(f"Ignoring unsupported route operation: {operation}")
+                return False
+            return True
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             self.get_logger().error(f"Route operation '{operation}' failed: {exc}")
             self._publish_message(f"Route operation failed: {exc}")
+            return False
 
 
 def main() -> None:

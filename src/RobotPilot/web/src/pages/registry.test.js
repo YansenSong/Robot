@@ -10,7 +10,9 @@ test("inspection profile omits the standalone missions page", async () => {
   vi.resetModules();
   const { PAGE_REGISTRY, NAV_REGISTRY } = await import("./registry");
   expect(PAGE_REGISTRY.map(({ path }) => path)).toEqual([
+    "/onboard",
     "/",
+    "/agent",
     "/route",
     "/maps",
     "/info",

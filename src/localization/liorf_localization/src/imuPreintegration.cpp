@@ -14,7 +14,6 @@
 #include <gtsam/inference/Symbol.h>
 
 #include <gtsam/nonlinear/ISAM2.h>
-#include <gtsam_unstable/nonlinear/IncrementalFixedLagSmoother.h>
 
 using gtsam::symbol_shorthand::X; // Pose3 (x,y,z,r,p,y)
 using gtsam::symbol_shorthand::V; // Vel   (xdot,ydot,zdot)
@@ -148,6 +147,9 @@ public:
         laserOdometry.pose.pose.position.x = x;
         laserOdometry.pose.pose.position.y = y;
         laserOdometry.pose.pose.position.z = z;
+        tf2::Quaternion correctedOrientation;
+        correctedOrientation.setRPY(roll, pitch, yaw);
+        laserOdometry.pose.pose.orientation = tf2::toMsg(correctedOrientation);
         laserOdometry.header.frame_id = odometryFrame;
         laserOdometry.child_frame_id = baselinkFrame;
 

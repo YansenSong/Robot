@@ -9,6 +9,7 @@ find_package(ament_cmake REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(nav_status REQUIRED)
 find_package(nlohmann_json REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
@@ -28,6 +29,7 @@ ament_target_dependencies(smac_neupan_bridge
   geometry_msgs
   nav2_msgs
   nav_msgs
+  nav_status
   rclcpp
   rclcpp_action
   std_msgs
@@ -45,6 +47,11 @@ install(DIRECTORY include/
 )
 
 if(BUILD_TESTING)
+  enable_testing()
+  add_executable(test_rules_state test/test_rules_state.cpp)
+  target_include_directories(test_rules_state PRIVATE include)
+  target_link_libraries(test_rules_state nlohmann_json::nlohmann_json)
+  add_test(NAME rules_state COMMAND test_rules_state)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
 endif()

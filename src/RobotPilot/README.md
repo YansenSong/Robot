@@ -69,5 +69,8 @@ ros2 launch robotpilot_ui_package new_ui_launch.py
 
 ## 文档
 
+- [公司调度室远程接入：REST操作、SSE、地图/点云业务WebSocket](docs/remote-management.md)
+- [上层管理接口对接文档：接口作用与数据格式](docs/management-api.md)
+
 - [启动 Profiles](../../docs/deployment/run-profiles.md)
 - [SQLite schema 升级与回滚](../../docs/web-storage-migration.md)

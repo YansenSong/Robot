@@ -15,6 +15,8 @@
 - `src/sensors/lidar`、`src/sensors/imu`：MID-360s 启动包与 LPMS 驱动
 - `src/sensors/ultrasonic_radar`：WHEELTEC S21C 六路超声波驱动（`s21c_ultrasonic`）
 - `src/extension/nav_pointcloud_filter`：导航点云车体过滤
+- `src/extension/area_rules`、`src/extension/mission_manager`、`src/extension/inspection_adapter` 负责区域规则、任务调度和巡检对接
+- `src/RobotPilot` 提供管理界面、车载点云视图和可选的 Agent 网关
 
 上述分类目录不是 ROS 功能包；各包名称以其 `package.xml` 为准。
 
@@ -155,3 +157,26 @@ map.yaml
 map.pgm
 GlobalMap.pcd
 ```
+
+## 与 main 的功能同步
+
+本次对齐基线为 `origin/main@ae60b74`。后续移植时，RobotPilot 源码从主干的 `third_party/RobotPilot` 对应到本分支的 `src/RobotPilot`。
+
+| 功能 | 实车接入方式 |
+| --- | --- |
+| 导航结果 | Smac 路径标识与 NeuPAN 控制器反馈配对，结合停车状态确认到达 |
+| 区域规则 | 使用车辆轮廓与余量计算覆盖半径，以 `rear_axle_link` 为基准，速度来自 LIORF 的 `/odom` |
+| 软件停车 | `motion_interface` 通过 `/safety/software_stop/request` 接收请求，状态默认保存在 `~/.ros/software_stop.json`。解除后需新速度指令。软件停车不能替代硬件急停 |
+| RCS | MQTT 桥接独立启动，默认不连接调度服务器。配置及支持范围见 [任务管理说明](src/extension/mission_manager/README.md) 和 [协议设计](docs/巡检机器人接口设计说明.md) |
+
+在已构建的 ROS 2 工作区根目录，使用 Node.js 22 环境准备管理界面。本机可用 `conda activate robotpilot`。以下命令构建前端并启动本地开发界面。
+
+```bash
+npm ci --prefix src/RobotPilot/web
+npm run build --prefix src/RobotPilot/web
+bash scripts/run_robotpilot.sh
+```
+
+启动脚本设置 `ACKERMANN_ROBOT_WS`，Flask 优先读取该工作区的 `src/RobotPilot/web/build`。独立部署时，先运行 `bash src/RobotPilot/scripts/sync_frontend_to_ros.sh` 再重新构建 `robotpilot_ui_package`。默认禁用电池数据源，实车任务所需电量必须由有效的硬件数据提供。
+
+Agent 网关和 MCP 按需安装。分别运行 `npm ci --prefix src/RobotPilot/agent-gateway` 与 `uv sync --project src/RobotPilot/alpha-mcp --locked`，入口为 `scripts/run_pi_gateway.sh` 和 `scripts/run_alpha_mcp.sh`。

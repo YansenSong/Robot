@@ -13,9 +13,9 @@ import rclpy
 from diagnostic_msgs.msg import DiagnosticArray
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Odometry
-from nav_status.msg import NavigationStatus
+from nav_status.msg import NavigationExecution as NavigationStatus
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from std_msgs.msg import Bool, String
 
 from .store import MissionStore, utc_now
@@ -55,6 +55,11 @@ def validated_mission(raw):
                 raise ValueError(f"step {index + 1} has an invalid pose")
             if abs(values["z"] ** 2 + values["w"] ** 2 - 1) > 0.1:
                 raise ValueError(f"step {index + 1} has an invalid orientation")
+            if "timeout_ms" in step:
+                timeout = step["timeout_ms"]
+                if type(timeout) is not int or not 1 <= timeout <= 600000:
+                    raise ValueError(f"step {index + 1} has an invalid navigation timeout")
+                item["timeout_ms"] = timeout
             item.update(pose=values, waypointId=step.get("waypointId"),
                         waypointName=str(step.get("waypointName", ""))[:120],
                         waypoint_id=step.get("waypoint_id", step.get("waypointId")))
@@ -144,17 +149,16 @@ class MissionManager(Node):
         self.store = MissionStore(self.get_parameter("database_path").value, self.robot_id)
         self.run = self.store.latest_run()
         self.active_request_id = None
+        self.navigation_execution_id = None
         self.pose = None
         self.pose_received_at = None
         self.ekf_odom_received_at = None
         self.deadline = None
         self.step_started = None
         self.nav_seen_active = False
+        self.navigation_result = None
         self.rule_replan_pending_at = None
         self.goal_sent_ns = None
-        self.nav_arrived = False
-        self.nav_arrived_at = None
-        self.stopped_since = None
         self.linear_speed = None
         self.linear_speed_received_at = None
         self.action_status = None
@@ -193,6 +197,7 @@ class MissionManager(Node):
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.state_pub = self.create_publisher(String, "/mission/state", qos)
         self.ack_pub = self.create_publisher(String, "/mission/ack", 10)
+        self.rcs_ack_pub = self.create_publisher(String, "/rcs/mission/ack", 10)
         self.outbox_pub = self.create_publisher(String, "/robot/events/outbox", 10)
         self.heartbeat_pub = self.create_publisher(String, "/robot/heartbeat", 10)
         self.goal_pub = self.create_publisher(PoseStamped, "/goal_pose", 10)
@@ -200,6 +205,7 @@ class MissionManager(Node):
         self.dock_pub = self.create_publisher(Bool, "/dock_trigger", 10)
         self.undock_pub = self.create_publisher(Bool, "/undock_robot", 10)
         self.create_subscription(String, "/mission/command", self.on_command, 10)
+        self.create_subscription(String, "/rcs/mission/command", self.on_rcs_command, 10)
         self.create_subscription(String, "/robot/events/ack", self.on_outbox_ack, 10)
         self.create_subscription(
             String, "/safety/software_stop/state", self.on_software_stop_state, 10
@@ -209,11 +215,11 @@ class MissionManager(Node):
         self.create_subscription(DiagnosticArray, "/diagnostics", self.on_diagnostics, 10)
         self.create_subscription(String, "/battery/state", self.on_battery_state, 10)
         self.create_subscription(String, "/area_rules/control", self.on_area_control, 10)
-        self.create_subscription(NavigationStatus, "/navigation/state", self.on_nav, 10)
+        self.create_subscription(NavigationStatus, "/navigation/execution_state", self.on_nav, 10)
         self.create_subscription(PoseStamped, "/goal_pose", self.on_goal, 10)
         self.create_subscription(String, "/dock_trigger_status", self.on_dock, 10)
-        self.create_subscription(Odometry, "/liorf_localization/mapping/odometry", self.on_odom, 10)
-        self.create_subscription(Odometry, "/odometry/filtered", self.on_ekf_odom, 10)
+        self.create_subscription(Odometry, "/liorf_localization/mapping/odometry", self.on_odom, qos_profile_sensor_data)
+        self.create_subscription(Odometry, "/odom", self.on_ekf_odom, qos_profile_sensor_data)
         self.create_timer(0.2, self.tick)
         self.create_timer(2.0, self.publish_state)
         self.create_timer(5.0, self.publish_outbox)
@@ -258,7 +264,7 @@ class MissionManager(Node):
             "schema_version": 1, "robot_id": self.robot_id,
             "source": "mission_manager", "heartbeat_seq": self.heartbeat_seq,
             "observed_at": utc_now(),
-            "robot_mode": os.environ.get("ROBOT_MODE", "unknown"),
+            "robot_mode": os.environ.get("ROBOT_MODE", "hardware"),
             "network_transport": "simulated" if os.environ.get("ROBOT_MODE") == "simulation" else "unknown",
             "status": "online",
         }, separators=(",", ":"))))
@@ -369,7 +375,7 @@ class MissionManager(Node):
             return "battery state is unavailable or stale"
         if not self.battery_state["available"]:
             return "battery is unavailable"
-        if (os.environ.get("ROBOT_MODE") == "hardware"
+        if (os.environ.get("ROBOT_MODE", "hardware") == "hardware"
                 and (self.battery_state.get("simulated") is True
                      or self.battery_state.get("source") == "simulated")):
             return "simulated battery cannot authorize hardware motion"
@@ -443,6 +449,18 @@ class MissionManager(Node):
             return "active 2D and LIORF 3D maps do not match the verified bundle"
         return ""
 
+    def robot_status(self):
+        if (self.software_stop_state and self.software_stop_state["active"]):
+            return "paused"
+        if self.store.active_critical_faults():
+            return "fault"
+        if (self.battery_state and self.battery_state.get("charging") is True
+                and time.monotonic() - self.battery_received_at <= 5.0):
+            return "charging"
+        if self.run and self.run["status"] in ACTIVE:
+            return self.run["status"].lower()
+        return "idle"
+
     def publish_state(self):
         run = dict(self.run) if self.run else None
         if run:
@@ -465,6 +483,7 @@ class MissionManager(Node):
         provider = self.inspection_provider_snapshot()
         payload = {"schema_version": 1, "online": True, "server_time": utc_now(),
                    "missions": self.store.missions(), "run": run,
+                   "robot_status": self.robot_status(),
                    "inspection_provider": provider,
                    "event_sync": self.store.outbox_status(),
                    "history": history, "schedules": self.store.schedules(self.robot_id),
@@ -559,9 +578,11 @@ class MissionManager(Node):
             self.publish_state()
 
     def _start_mission(self, mission_id, origin_request_id=None):
+        return self._start_run(self.store.mission(str(mission_id)), origin_request_id)
+
+    def _start_run(self, mission, origin_request_id):
         if self.run and self.run["status"] in ACTIVE:
             raise ValueError("a mission is already active")
-        mission = self.store.mission(str(mission_id))
         if not mission or not mission["steps"]:
             raise ValueError("mission is missing or has no steps")
         block_reason = self.motion_guard_block_reason()
@@ -584,7 +605,11 @@ class MissionManager(Node):
         self._begin_step()
         return self.run["task_id"]
 
-    def on_command(self, message):
+    def on_rcs_command(self, message):
+        self.on_command(message, rcs=True)
+
+    def on_command(self, message, *, rcs=False):
+        ack_pub = self.rcs_ack_pub if rcs else self.ack_pub
         request_id = None
         origin_request_id = None
         reserved_request_id = None
@@ -594,23 +619,47 @@ class MissionManager(Node):
                 raise ValueError("command must be an object")
             request_id = command.get("request_id")
             action = command.get("command")
+            if rcs != (action in ("start_inline", "query_inline", "control_inline", "confirm_map_inline")):
+                raise ValueError("command is unavailable on this topic")
+            if rcs and (not isinstance(request_id, str) or not request_id.startswith("rcs:")
+                        or not REQUEST_ID_RE.fullmatch(request_id)):
+                raise ValueError("invalid RCS request_id")
+            if action == "query_inline":
+                run = self.store.run_by_origin(request_id)
+                if run:
+                    run["events"] = self.store.events(run["task_id"], limit=500)
+                    ack_pub.publish(String(data=json.dumps({
+                        "request_id": request_id, "ok": True, "rcs_run": run,
+                    })))
+                return
             if action != "query" and request_id is not None:
                 if not isinstance(request_id, str) or not REQUEST_ID_RE.fullmatch(request_id):
                     raise ValueError("request_id is invalid")
                 is_new, prior_ack = self.store.reserve_command(request_id, command)
                 if not is_new:
-                    ack = prior_ack or {
-                        "request_id": request_id, "ok": False,
-                        "error": "command result is unknown after interruption; inspect robot state",
-                        "status": "unknown",
-                    }
-                    self.ack_pub.publish(String(data=json.dumps(ack)))
+                    ack = prior_ack
+                    if action == "start_inline" and ack is None:
+                        recovered = self.store.run_by_origin(request_id)
+                        if recovered:
+                            ack = {"request_id": request_id, "ok": True,
+                                   "task_id": recovered["task_id"]}
+                    if ack is None:
+                        ack = {
+                            "request_id": request_id, "ok": False,
+                            "error": "command result is unknown after interruption; inspect robot state",
+                            "status": "unknown",
+                        }
+                    ack_pub.publish(String(data=json.dumps(ack)))
                     return
                 reserved_request_id = request_id
             candidate_origin = command.get("origin_request_id")
             if isinstance(candidate_origin, str) and REQUEST_ID_RE.fullmatch(candidate_origin):
                 origin_request_id = candidate_origin
             self.active_request_id = origin_request_id
+            if rcs:
+                expires_at = command.get("expires_at_ms")
+                if type(expires_at) is not int or time.time_ns() // 1_000_000 >= expires_at:
+                    raise ValueError("inline submission expired")
             if action in {"start", "resume", "retry", "skip", "release_hold"}:
                 block_reason = self.motion_guard_block_reason()
                 if block_reason:
@@ -632,6 +681,17 @@ class MissionManager(Node):
                 self._start_mission(
                     str(command.get("mission_id", "")), origin_request_id
                 )
+            elif action == "start_inline":
+                if origin_request_id != request_id:
+                    raise ValueError("inline submission origin must match request_id")
+                mission = validated_mission(command.get("mission"))
+                self._start_run(mission, origin_request_id)
+            elif action == "control_inline":
+                self._control_inline(command)
+            elif action == "confirm_map_inline":
+                reason = self.map_binding_block_reason(command.get("map_id"), command.get("map_version_id"))
+                if reason:
+                    raise ValueError(reason)
             elif action == "schedule.save":
                 schedule_id = command.get("schedule_id")
                 existing = self.store.schedule(self.robot_id, schedule_id) if schedule_id else None
@@ -672,21 +732,39 @@ class MissionManager(Node):
                 "origin_request_id": origin_request_id,
                 "ok": True,
             }
-            if action == "start":
+            if rcs:
+                ack["robot_status"] = self.robot_status()
+            if action in ("start", "start_inline"):
                 ack["task_id"] = self.run["task_id"]
             if action == "schedule.save":
                 ack["schedule_id"] = command["_schedule_id"]
             if reserved_request_id:
                 self.store.finish_command(reserved_request_id, ack)
-            self.ack_pub.publish(String(data=json.dumps(ack)))
+            ack_pub.publish(String(data=json.dumps(ack)))
         except (ValueError, TypeError, KeyError, OverflowError, json.JSONDecodeError) as exc:
             ack = {"request_id": request_id, "origin_request_id": origin_request_id,
                    "ok": False, "error": str(exc)}
+            if rcs:
+                ack["robot_status"] = self.robot_status()
             if reserved_request_id:
                 self.store.finish_command(reserved_request_id, ack)
-            self.ack_pub.publish(String(data=json.dumps(ack)))
+            ack_pub.publish(String(data=json.dumps(ack)))
         finally:
             self.active_request_id = None
+
+    def _control_inline(self, command):
+        action = command.get("control_type")
+        if action not in ("pause", "resume", "cancel"):
+            raise ValueError("unsupported task control")
+        if not self.run or self.run["status"] not in ACTIVE:
+            raise ValueError("no active task")
+        if action == "cancel" and command.get("target_origin") != self.run["origin_request_id"]:
+            raise ValueError("unknown or stale task_id")
+        if action == "resume":
+            reason = self.motion_guard_block_reason()
+            if reason:
+                raise ValueError(reason)
+        self._control(action, {"task_id": self.run["task_id"]})
 
     def _control(self, action, command):
         if not self.run or command.get("task_id") != self.run["task_id"]:
@@ -781,9 +859,6 @@ class MissionManager(Node):
         self.step_started = time.monotonic()
         self.nav_seen_active = False
         self.goal_sent_ns = None
-        self.nav_arrived = False
-        self.nav_arrived_at = None
-        self.stopped_since = None
         self._event(f"step {self.run['step_index'] + 1} started: {kind}")
         if kind == "wait":
             seconds = self.run["remaining_seconds"] if resume else step["seconds"]
@@ -796,12 +871,14 @@ class MissionManager(Node):
             goal.header.frame_id = "map"
             goal.header.stamp = self.get_clock().now().to_msg()
             self.goal_sent_ns = goal.header.stamp.sec * 1000000000 + goal.header.stamp.nanosec
+            self.navigation_execution_id = f"{goal.header.stamp.sec}:{goal.header.stamp.nanosec}"
+            self.navigation_result = None
             goal.pose.position.x = pose["x"]
             goal.pose.position.y = pose["y"]
             goal.pose.orientation.z = pose["z"]
             goal.pose.orientation.w = pose["w"]
             self.owned_goals.add(self._goal_key(goal))
-            self.deadline = time.monotonic() + NAV_TIMEOUT
+            self.deadline = time.monotonic() + step.get("timeout_ms", NAV_TIMEOUT * 1000) / 1000
             self.goal_pub.publish(goal)
         elif kind == "inspection_action":
             step_id = step["id"]
@@ -831,7 +908,7 @@ class MissionManager(Node):
                     "kind": step["action"], "detector_types": step["detector_types"],
                     "parameters": step["parameters"], "requested_at": utc_now(),
                     "timeout_ms": step["timeout_ms"],
-                    "source_mode": os.environ.get("ROBOT_MODE", "unknown"),
+                    "source_mode": os.environ.get("ROBOT_MODE", "hardware"),
                 }
                 self.store.save_inspection_request(request)
             if resume and self.run["remaining_seconds"] > 0:
@@ -853,6 +930,16 @@ class MissionManager(Node):
         self.publish_state()
 
     def _complete_step(self):
+        if self._kind() in ("waypoint", "home"):
+            if not self.navigation_result:
+                return
+            # Persist the authority's observations; never rejudge navigation.
+            self.store.record_navigation_evidence({
+                **self.navigation_result,
+                "task_id": self.run["task_id"], "step_index": self.run["step_index"],
+                "attempt": self.run["attempt"], "map_id": self.run.get("map_id"),
+                "map_version_id": self.run.get("map_version_id"), "recorded_at": utc_now(),
+            })
         self._event(f"step {self.run['step_index'] + 1} completed")
         self.deadline = None
         arrival_index = (self.run["step_index"] if self._kind() == "waypoint"
@@ -891,20 +978,8 @@ class MissionManager(Node):
             self.deadline += max(0.0, now - self.rule_replan_pending_at)
             self.rule_replan_pending_at = now
             return
-        if self._kind() in ("waypoint", "home") and self.nav_arrived:
-            now = time.monotonic()
-            if self.nav_arrived_at is not None and now - self.nav_arrived_at > 5.0:
-                self._fail("robot did not reach stable stop after ARRIVED")
-                return
-            odometry_fresh = self.linear_speed_received_at is not None and now - self.linear_speed_received_at <= 1.0
-            pose_fresh = self.pose_received_at is not None and now - self.pose_received_at <= 1.0
-            if odometry_fresh and pose_fresh and self.linear_speed is not None and self.linear_speed <= 0.05:
-                self.stopped_since = self.stopped_since or now
-                if now - self.stopped_since >= 0.5:
-                    self._complete_step()
-                    return
-            else:
-                self.stopped_since = None
+        if self._kind() in ("waypoint", "home") and self.navigation_result:
+            self._complete_step()
             return
         if self._kind() == "wait" and time.monotonic() - self.last_wait_persist >= 1.0:
             self.run = self.store.update_run(
@@ -932,21 +1007,35 @@ class MissionManager(Node):
     def on_nav(self, message):
         if not self.run or self.run["status"] != "RUNNING" or self.deadline is None or self._kind() not in ("waypoint", "home"):
             return
-        stamp_ns = message.stamp.sec * 1000000000 + message.stamp.nanosec
-        if self.goal_sent_ns is None or stamp_ns < self.goal_sent_ns:
+        stamp_ns = message.goal.header.stamp.sec * 1000000000 + message.goal.header.stamp.nanosec
+        goal = message.goal.pose
+        target = self._navigation_target()
+        if (stamp_ns != self.goal_sent_ns or message.execution_id != self.navigation_execution_id
+                or message.goal.header.frame_id != "map"
+                or {"x": goal.position.x, "y": goal.position.y,
+                    "z": goal.orientation.z, "w": goal.orientation.w} != target):
             return
-        if message.state == NavigationStatus.PLANNING and message.detail.startswith("new goal received"):
+        if message.state in (NavigationStatus.PLANNING, NavigationStatus.MOVING):
             self.nav_seen_active = True
-            self.rule_replan_pending_at = None
-        elif message.state == NavigationStatus.PLANNING and message.detail.startswith("rule_replan_pending"):
-            self.rule_replan_pending_at = self.rule_replan_pending_at or time.monotonic()
-        elif message.state == NavigationStatus.MOVING:
-            self.rule_replan_pending_at = None
+            if message.held:
+                self.rule_replan_pending_at = self.rule_replan_pending_at or time.monotonic()
+            else:
+                self.rule_replan_pending_at = None
         elif self.nav_seen_active and message.state == NavigationStatus.ARRIVED:
-            self.nav_arrived = True
-            self.nav_arrived_at = time.monotonic()
-            self.stopped_since = None
-        elif self.nav_seen_active and message.state == NavigationStatus.FAILED:
+            try:
+                result = json.loads(message.result_json)
+            except (ValueError, TypeError):
+                return
+            if (not isinstance(result, dict) or result.get("source") != "nav_status"
+                    or result.get("policy_version") != 1 or result.get("verified") is not True
+                    or result.get("execution_id") != self.navigation_execution_id
+                    or result.get("goal_stamp_ns") != self.goal_sent_ns
+                    or result.get("path_stamp_ns") != message.path_stamp.sec * 1000000000 + message.path_stamp.nanosec
+                    or result.get("target") != target):
+                return
+            self.navigation_result = result
+            self.rule_replan_pending_at = None
+        elif message.state == NavigationStatus.FAILED:
             self._fail(message.detail or "navigation failed")
 
     def on_dock(self, message):
@@ -957,6 +1046,10 @@ class MissionManager(Node):
             self._complete_step()
         elif status == "failed":
             self._fail("dock controller reported failure")
+
+    def _navigation_target(self):
+        step = self.run["steps"][self.run["step_index"]]
+        return step["pose"] if step["type"] == "waypoint" else {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}
 
     def on_odom(self, message):
         p = message.pose.pose
@@ -1083,7 +1176,7 @@ class MissionManager(Node):
         provider = self.inspection_provider_snapshot()
         if not provider["online"]:
             return "inspection provider capability or heartbeat is unavailable or stale"
-        robot_mode = os.environ.get("ROBOT_MODE", "unknown")
+        robot_mode = os.environ.get("ROBOT_MODE", "hardware")
         if provider["source_mode"] == "fixture":
             if robot_mode != "simulation":
                 return "fixture inspection provider is allowed in simulation mode only"

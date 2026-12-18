@@ -12,6 +12,8 @@
 #==========================================
 
 set -eo pipefail
+export ACKERMANN_ROBOT_WS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export ROBOT_MODE=hardware
 
 ROS2_DISTRO="${ROS2_DISTRO:-humble}"
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

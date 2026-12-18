@@ -41,6 +41,14 @@ def generate_launch_description():
         if key in ("ROBOTPILOT_LOG_ROOT", "OPENAMR_LOG_ROOT")
     }
 
+    management_env = {
+        key: value for key, value in flask_env.items()
+        if key in ("ROBOT_ID", "ROBOTPILOT_DATA_DIR", "OPENAMR_DATA_DIR",
+                   "ROBOTPILOT_OPERATIONS_DB", "OPENAMR_OPERATIONS_DB",
+                   "ROBOTPILOT_ROBOT_ID", "OPENAMR_ROBOT_ID",
+                   "ROBOTPILOT_MAP_ROOT", "OPENAMR_MAP_ROOT", "ACKERMANN_ROBOT_WS", "ROS_HOME")
+    }
+
     actions = []
 
     actions.append(
@@ -117,6 +125,7 @@ def generate_launch_description():
             package="robotpilot_ui_package",
             executable="route_store",
             name="route_store",
+            additional_env=management_env,
             output="screen",
         )
     )
@@ -129,6 +138,7 @@ def generate_launch_description():
             package="robotpilot_ui_package",
             executable="handler",
             name="ui_folders",
+            additional_env=management_env,
             output="screen",
             parameters=[{
                 "map_management_only": True,

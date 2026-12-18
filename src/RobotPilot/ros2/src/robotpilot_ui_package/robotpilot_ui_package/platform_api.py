@@ -21,7 +21,7 @@ from diagnostic_msgs.msg import DiagnosticArray
 from flask import Response, abort, g, jsonify, request, send_file, stream_with_context
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from std_msgs.msg import Float32, String
 import yaml
 
@@ -1268,6 +1268,8 @@ class RobotBridge(Node):
         self.area_control = None
         self.area_control_seen = 0
         self.fault_candidates = {}
+        from .management_runtime import ManagementRuntime
+        self.management_runtime = ManagementRuntime(self)
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.command_pub = self.create_publisher(String, "/mission/command", 10)
@@ -1280,8 +1282,8 @@ class RobotBridge(Node):
         self.create_subscription(String, "/robot/heartbeat", self._heartbeat, 10)
         self.create_subscription(String, "/mission/ack", self._mission_ack, 10)
         self.create_subscription(String, "/robot/events/outbox", self._robot_outbox, 10)
-        self.create_subscription(Odometry, "/liorf_localization/mapping/odometry", self._pose, 10)
-        self.create_subscription(Odometry, "/odometry/filtered", self._odom, 10)
+        self.create_subscription(Odometry, "/liorf_localization/mapping/odometry", self._pose, qos_profile_sensor_data)
+        self.create_subscription(Odometry, "/odom", self._odom, qos_profile_sensor_data)
         # Keep the legacy Float32 topic subscribed for compatibility with
         # existing robot publishers; it is never treated as source-truth data.
         self.create_subscription(Float32, "/battery_status", self._battery, 10)
@@ -1293,6 +1295,9 @@ class RobotBridge(Node):
         self.create_subscription(DiagnosticArray, "/diagnostics", self._diagnostic, 10)
         if NavigationStatus is not None:
             self.create_subscription(NavigationStatus, "/navigation/state", self._navigation, 10)
+
+    def route_draft_snapshot(self):
+        return self.management_runtime.draft_snapshot()
 
     def _navigation(self, message):
         labels = {0: "WAITING_FOR_GOAL", 1: "PLANNING", 2: "MOVING", 3: "ARRIVED", 4: "FAILED"}

@@ -149,6 +149,7 @@ class MapBundleMonitor(Node):
             "bundle_id": self.manifest["bundle_id"] if ready else None,
             "globalmap_pcd_sha256": self.manifest["files"]["globalmap_pcd"] if ready else None,
             "observed_at": datetime.now(timezone.utc).isoformat(),
+            "update_time": max(mtime for _, _, mtime in self.files) // 1_000_000 if ready else None,
             "source": "map_bundle_monitor", "reason": reason,
         }, separators=(",", ":"))))
 

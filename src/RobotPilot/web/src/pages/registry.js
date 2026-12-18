@@ -1,6 +1,7 @@
 import { lazy } from "react";
 import { INSPECTION_PROFILE } from "../shared/robot/robotContract";
 
+const AgentPage = lazy(() => import("./AgentPage"));
 const MapPage = lazy(() => import("./MapPage"));
 const RoutePage = lazy(() => import("./RoutePage"));
 const InfoPage = lazy(() => import("./InfoPage"));
@@ -19,7 +20,14 @@ const AssetsPage = lazy(() => import("./AssetsPage"));
  * `icon` 必须与 Header.jsx 的 NavIcon 中某个分支对应（未注册的名称会回退到通用圆点，避免新条目显示为空白）。
  */
 export const PAGE_REGISTRY = [
+  {
+    path: "/onboard",
+    label: "机载屏幕",
+    icon: "map",
+    component: lazy(() => import("./OnboardPage")),
+  },
   { path: "/", label: "Cockpit", icon: "map", component: MapPage },
+  { path: "/agent", label: "RoboAgent", icon: "agent", component: AgentPage },
   {
     path: "/route",
     label: "巡检任务规划",
