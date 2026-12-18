@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 
-import { AuthContext } from "../app/App";
+import { RobotContext } from "../app/App";
 import { useRosStatus } from "../app/App";
 import SystemHealth from "../components/SystemHealth";
 import SupportPackageButton from "../components/SupportPackageButton";
@@ -62,7 +62,7 @@ const formatBytes = (bytes) => {
 
 const HealthPage = () => {
   const { t } = useT();
-  const { robotId } = useContext(AuthContext);
+  const { robotId } = useContext(RobotContext);
   const rosbridgeStatus = useRosStatus();
   const [storage, setStorage] = useState(null);
   const [storageError, setStorageError] = useState("");

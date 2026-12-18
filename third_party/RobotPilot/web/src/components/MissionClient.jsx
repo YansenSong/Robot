@@ -1,7 +1,7 @@
 import { useContext, useEffect } from "react";
 import { toast } from "react-toastify";
 import { useRos, useRosStatus } from "../app/App";
-import { AuthContext } from "../app/App";
+import { RobotContext } from "../app/App";
 import { AppConfig } from "../shared/constants";
 import {
   replaceMissionsFromRobot,
@@ -15,7 +15,7 @@ import { sendStoredMissionCommand } from "../shared/missions/taskApi";
 const MissionClient = () => {
   const ros = useRos();
   const rosStatus = useRosStatus();
-  const { robotId } = useContext(AuthContext);
+  const { robotId } = useContext(RobotContext);
   useEffect(() => {
     if (rosStatus !== "connected") {
       setMissionOnline(false);

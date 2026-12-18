@@ -33,13 +33,10 @@ export const RuntimeConfigContext = createContext({
   config: loadRuntimeConfig(),
   updateConfig: () => {},
 });
-export const AuthContext = createContext({
-  mode: "open",
-  robotMode: "unknown",
+export const RobotContext = createContext({
+ robotMode: "unknown",
   robotId: "robot-001",
-  identity: null,
-  authReady: false,
-  setIdentity: () => {},
+  manualDriveEnabled: false,
 });
 
 // Standard way for a panel/page to reach the shared ROS connection. One ROSLIB.Ros instance is created here
@@ -51,71 +48,31 @@ export const useRosStatus = () => useContext(RosStatusContext);
 export const useRuntimeConfig = () => useContext(RuntimeConfigContext);
 
 const App = () => {
-  const configuredAuthMode = import.meta.env.VITE_AUTH_MODE;
   const [ros] = useState(new window.ROSLIB.Ros());
   const [status, setStatus] = useState("disconnected");
-  const [authMode, setAuthMode] = useState(
-    configuredAuthMode === "open" ? "open" : "unknown",
-  );
-  const [identity, setIdentity] = useState(null);
-  const [robotMode, setRobotMode] = useState("unknown");
-  const [robotId, setRobotId] = useState("robot-001");
-  const [authReady, setAuthReady] = useState(configuredAuthMode === "open");
+  const [robot, setRobot] = useState({
+    robotMode: "unknown",
+    robotId: "robot-001",
+    manualDriveEnabled: false,
+  });
 
   useEffect(() => {
-    let active = true;
-    const apiBase = "";
-    const loadIdentity = async () => {
-      try {
-        const statusResponse = await fetch(`${apiBase}/api/auth/status`, {
-          credentials: "include",
-          cache: "no-store",
-        });
-        if (!statusResponse.ok)
-          throw new Error("Authentication status unavailable");
-        const auth = await statusResponse.json();
-        if (!active) return;
-        if (["simulation", "hardware"].includes(auth.robot_mode)) {
-          setRobotMode(auth.robot_mode);
-        }
-        if (typeof auth.robot_id === "string" && auth.robot_id.trim()) {
-          setRobotId(auth.robot_id.trim());
-        }
-        if (configuredAuthMode !== "open") setAuthMode(auth.mode);
-        if (auth.mode === "local") {
-          const meResponse = await fetch(`${apiBase}/api/v1/auth/me`, {
-            credentials: "include",
-            cache: "no-store",
-          });
-          if (meResponse.ok) setIdentity(await meResponse.json());
-        }
-      } catch (error) {
-        if (active && configuredAuthMode !== "open") setAuthMode("unavailable");
-        console.error("Unable to load authentication state", error);
-      } finally {
-        if (active) setAuthReady(true);
-      }
-    };
-    loadIdentity();
-    return () => {
-      active = false;
-    };
-  }, [configuredAuthMode]);
-
-  useEffect(() => {
-    const handleAuthenticationRequired = () => {
-      if (authMode === "local") setIdentity(null);
-    };
-    window.addEventListener(
-      "robotpilot:auth-required",
-      handleAuthenticationRequired,
-    );
-    return () =>
-      window.removeEventListener(
-        "robotpilot:auth-required",
-        handleAuthenticationRequired,
-      );
-  }, [authMode]);
+    const controller = new AbortController();
+    fetch("/api/robot/status", { cache: "no-store", signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error("Robot status unavailable");
+        return response.json();
+      })
+      .then((status) => setRobot({
+        robotMode: status.robot_mode || "unknown",
+        robotId: status.robot_id || "robot-001",
+        manualDriveEnabled: status.manual_drive_enabled === true,
+      }))
+      .catch((error) => {
+        if (!controller.signal.aborted) console.error(error);
+      });
+    return () => controller.abort();
+  }, []);
 
   const [runtimeConfig, setRuntimeConfig] = useState(() => loadRuntimeConfig());
 
@@ -160,27 +117,15 @@ const App = () => {
   const rosbridgePort = AppConfig.ROSBRIDGE_SERVER_PORT;
 
   const tryToConnect = useCallback(async () => {
-    if (!authReady || !["open", "local"].includes(authMode)) return;
-    if (authMode === "local" && !identity) return;
     const host = resolveRosbridgeHost();
     try {
-      if (authMode === "local") {
-        const localPage =
-          ["3000", "5050"].includes(window.location.port) &&
-          ["127.0.0.1", "localhost"].includes(window.location.hostname);
-        const gatewayUrl = localPage
-          ? `ws://${host}:9091`
-          : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${
-              window.location.host
-            }/rosbridge`;
-        ros.connect(gatewayUrl);
-      } else if (authMode === "open") {
-        ros.connect("ws://" + host + ":" + rosbridgePort);
-      }
+      ros.connect(window.location.protocol === "https:"
+        ? "wss://" + window.location.host + "/rosbridge"
+        : "ws://" + host + ":" + rosbridgePort);
     } catch (err) {
       console.log("Connecting error", err);
     }
-  }, [ros, rosbridgePort, authReady, authMode, identity]);
+  }, [ros, rosbridgePort]);
 
   useEffect(() => {
     const reconnect = createReconnectController({
@@ -225,22 +170,13 @@ const App = () => {
   return (
     <RuntimeConfigContext.Provider value={runtimeConfigValue}>
       <ThemeContext.Provider value={themeValue}>
-        <AuthContext.Provider
-          value={{
-            mode: authMode,
-            robotMode,
-            robotId,
-            identity,
-            authReady,
-            setIdentity,
-          }}
-        >
+        <RobotContext.Provider value={robot}>
           <RosContext.Provider value={ros}>
             <RosStatusContext.Provider value={status}>
               <Routes />
             </RosStatusContext.Provider>
           </RosContext.Provider>
-        </AuthContext.Provider>
+        </RobotContext.Provider>
       </ThemeContext.Provider>
     </RuntimeConfigContext.Provider>
   );

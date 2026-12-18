@@ -1,17 +1,14 @@
 /** Minimal company-frontend client. Use from the same HTTPS origin as the API. */
 export class RobotManagementClient {
-  constructor(robotId, csrfToken, baseUrl = "") {
+  constructor(robotId, baseUrl = "") {
     this.root = `${baseUrl}/api/v1/robots/${encodeURIComponent(robotId)}`;
-    this.csrfToken = csrfToken;
   }
 
   async request(path, { method = "GET", body, key } = {}) {
     const response = await fetch(this.root + path, {
       method,
-      credentials: "include",
       headers: {
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-        ...(method === "GET" ? {} : { "X-CSRF-Token": this.csrfToken }),
         ...(key ? { "Idempotency-Key": key } : {}),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),

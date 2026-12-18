@@ -1,9 +1,8 @@
 import React, { useContext, useEffect, useState } from "react";
 
-import { AuthContext } from "../app/App";
+import { RobotContext } from "../app/App";
 import { apiFetch } from "../shared/api/apiFetch";
 import useBatteryState from "../shared/hooks/useBatteryState";
-import { useRoleAccess } from "../shared/auth/roleAccess";
 import { useT } from "../shared/i18n/i18n";
 import {
   DashboardCard,
@@ -23,9 +22,8 @@ const SCENARIOS = [
 
 const BmsPage = () => {
   const { t, lang } = useT();
-  const { robotId, robotMode } = useContext(AuthContext);
+  const { robotId, robotMode } = useContext(RobotContext);
   const { state, stale } = useBatteryState();
-  const { allowed } = useRoleAccess("Engineer");
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
   const [platformConfig, setPlatformConfig] = useState(null);
@@ -230,7 +228,7 @@ const BmsPage = () => {
             <button
               key={scenario}
               type="button"
-              disabled={!simulation || !allowed || Boolean(pending)}
+              disabled={!simulation || Boolean(pending)}
               onClick={() => selectScenario(scenario)}
               className="min-h-10 rounded-lg border border-borderSubtle px-3 py-2 text-sm transition hover:border-themeBlue disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -238,11 +236,6 @@ const BmsPage = () => {
             </button>
           ))}
         </div>
-        {!allowed && (
-          <p className="text-xs text-themeTextGray">
-            {t("Engineer permission is required to change simulation scenarios.")}
-          </p>
-        )}
         {error && (
           <p role="alert" className="text-sm text-statusRed">
             {t(error)}

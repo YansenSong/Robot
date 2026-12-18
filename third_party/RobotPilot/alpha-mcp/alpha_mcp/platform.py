@@ -69,10 +69,10 @@ class Platform:
         response.raise_for_status()
         return response.json()
     async def authorize_motion(self):
-        auth = await self.request("GET", "/api/auth/status")
-        if auth.get("robot_id") != self.robot or auth.get("mode") != "open" or auth.get("isLocalNetwork") is not True:
-            raise PermissionError("Agent execution currently requires the existing loopback open development mode")
-        if auth.get("robot_mode") != "simulation" or os.environ.get("ALPHA_ALLOW_MOTION") != "simulation":
+        status = await self.request("GET", "/api/robot/status")
+        if status.get("robot_id") != self.robot or status.get("isLocalNetwork") is not True:
+            raise PermissionError("Agent execution currently requires the configured local robot")
+        if status.get("robot_mode") != "simulation" or os.environ.get("ALPHA_ALLOW_MOTION") != "simulation":
             raise PermissionError("Motion tools require ALPHA_ALLOW_MOTION=simulation and a simulation backend; hardware is not enabled")
     async def get_robot_status(self):
         return await self.request("GET", self.prefix + "/status")

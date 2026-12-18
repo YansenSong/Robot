@@ -5,7 +5,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { AuthContext } from "../app/App";
+import { RobotContext } from "../app/App";
 import useRobotStatus from "../shared/hooks/useRobotStatus";
 import {
   listInspectionMissions,
@@ -19,7 +19,7 @@ import PointsCard from "../features/inspection-planning/PointsCard";
 import HistoryCard from "../features/inspection-planning/HistoryCard";
 
 export default function RoutePage() {
-  const { robotId } = useContext(AuthContext);
+  const { robotId } = useContext(RobotContext);
   const status = useRobotStatus();
   const mapId = status.snapshot?.current_map?.map_id || "";
   const mapVersionId = status.snapshot?.current_map?.map_version_id || "";

@@ -9,12 +9,11 @@ import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 
 import {
-  AuthContext,
+  RobotContext,
   useRos,
   useRosStatus,
   useRuntimeConfig,
 } from "../app/App";
-import { useRoleAccess } from "../shared/auth/roleAccess";
 import { AppConfig } from "../shared/constants";
 
 import Map from "../components/Map";
@@ -49,7 +48,7 @@ const MapPage = () => {
   const ros = useRos();
   const rosStatus = useRosStatus();
   const { config } = useRuntimeConfig();
-  const { robotId, robotMode } = useContext(AuthContext);
+  const { robotId, robotMode } = useContext(RobotContext);
   const activeMission = useMissionRun();
   const robotStatus = useRobotStatus();
   const missionIsActive = [
@@ -61,14 +60,6 @@ const MapPage = () => {
       ["running", "paused"].includes(String(status).toLowerCase()),
     );
   const { t } = useT();
-  const navigationAccess = useRoleAccess("Operator");
-  const localizationAccess = useRoleAccess("Engineer");
-  const waypointAccess = useRoleAccess("Engineer");
-  const manualAccess = useRoleAccess("Engineer");
-  const navigationAccessRef = useRef(navigationAccess);
-  navigationAccessRef.current = navigationAccess;
-  const localizationAccessRef = useRef(localizationAccess);
-  localizationAccessRef.current = localizationAccess;
   const softwareStop = useSoftwareStop();
   const softwareStopActive = softwareStop.robotState?.active === true;
   const resumeNavigationAvailable =
@@ -78,8 +69,6 @@ const MapPage = () => {
       ? t("Manual control is available in simulation mode only.")
       : rosStatus !== "connected"
       ? t("Robot connection is offline!")
-      : !manualAccess.allowed
-      ? t(manualAccess.reason)
       : !softwareStop.stateFresh || softwareStop.robotState?.active !== false
       ? t("Software stop state is unknown or active.")
       : ["pending", "unknown"].includes(softwareStop.requestState?.status)
@@ -94,7 +83,6 @@ const MapPage = () => {
     const state = softwareStopRef.current;
     return (
       state.stateFresh &&
-      navigationAccessRef.current.allowed &&
       !state.robotState?.active &&
       !["pending", "unknown"].includes(state.requestState?.status)
     );
@@ -362,10 +350,6 @@ const MapPage = () => {
   );
 
   const saveWaypointAt = async (name, pose, pointType = "inspection") => {
-    if (!waypointAccess.allowed) {
-      toast.warn(t(waypointAccess.reason));
-      return false;
-    }
     try {
       await addWaypoint(name, pose, pointType);
       toast.success(`${t("Saved on robot")} "${name}"`);
@@ -377,10 +361,6 @@ const MapPage = () => {
 
   const setInitialPoseAt = (pose) => {
     if (INSPECTION_PROFILE) return;
-    if (!localizationAccess.allowed) {
-      toast.warn(t(localizationAccess.reason));
-      return;
-    }
     if (!initialPoseTopic.current) return;
     initialPoseTopic.current.publish(
       new window.ROSLIB.Message({
@@ -441,11 +421,6 @@ const MapPage = () => {
       if (m === "goal") {
         sendGoalAt(pose);
       } else if (m === "pose") {
-        if (!localizationAccessRef.current.allowed) {
-          toast.warn(t(localizationAccessRef.current.reason));
-          deactivateMode();
-          return;
-        }
         if (!initialPoseTopic.current) return;
         initialPoseTopic.current.publish(
           new window.ROSLIB.Message({
@@ -485,17 +460,12 @@ const MapPage = () => {
   const activateMode = useCallback(
     (m) => {
       if (INSPECTION_PROFILE) return;
-      const access = m === "pose" ? localizationAccess : navigationAccess;
-      if (!access.allowed) {
-        toast.warn(t(access.reason));
-        return;
-      }
       if (!window.NAV2D) return;
       window.NAV2D.arePointsSettable = true;
       installCallback();
       setMode(m);
     },
-    [installCallback, localizationAccess, navigationAccess, t],
+    [installCallback, t],
   );
 
   // Re-install callback whenever mode changes so the closure always has the right mode
@@ -568,12 +538,9 @@ const MapPage = () => {
 
   const modeBtn = (label, shortLabel, m, activeLabel, shortActiveLabel) => {
     const active = mode === m;
-    const access = m === "pose" ? localizationAccess : navigationAccess;
     return (
       <button
         onClick={() => (active ? deactivateMode() : activateMode(m))}
-        disabled={!access.allowed}
-        title={access.allowed ? undefined : t(access.reason)}
         className={`flex min-h-[52px] w-full items-center justify-center rounded-xl border px-2 py-2 text-center font-[RobotoMono] text-[10px] font-semibold leading-tight transition-colors sm:px-3 sm:text-sm ${
           active
             ? "border-themeBlue bg-themeBlue text-white"

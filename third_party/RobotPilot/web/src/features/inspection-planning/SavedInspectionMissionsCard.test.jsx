@@ -9,11 +9,8 @@ const service = vi.hoisted(() => ({
 
 vi.mock("../../app/App", async () => {
   const ReactModule = await import("react");
-  return { AuthContext: ReactModule.createContext({ robotId: "robot-1" }) };
+  return { RobotContext: ReactModule.createContext({ robotId: "robot-1" }) };
 });
-vi.mock("../../shared/auth/roleAccess", () => ({
-  useRoleAccess: () => ({ allowed: true, reason: "" }),
-}));
 vi.mock("../../shared/inspection/planningApi", () => service);
 
 import SavedInspectionMissionsCard from "./SavedInspectionMissionsCard";

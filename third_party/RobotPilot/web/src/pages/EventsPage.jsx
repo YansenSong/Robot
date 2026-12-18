@@ -1,6 +1,6 @@
 import React, { useCallback, useContext, useEffect, useState } from "react";
 
-import { AuthContext } from "../app/App";
+import { RobotContext } from "../app/App";
 import { getEvents } from "../shared/events/eventLog";
 import { apiFetch } from "../shared/api/apiFetch";
 import {
@@ -29,7 +29,7 @@ const formatTime = (value) => {
 };
 
 const EventsPage = () => {
-  const { robotId } = useContext(AuthContext);
+  const { robotId } = useContext(RobotContext);
   const [events, setEvents] = useState([]);
   const [nextBefore, setNextBefore] = useState(null);
   const [type, setType] = useState("");

@@ -4,7 +4,6 @@ import { toast } from "react-toastify";
 import { useRos } from "../app/App";
 import { AppConfig } from "../shared/constants";
 import { useT } from "../shared/i18n/i18n";
-import { useRoleAccess } from "../shared/auth/roleAccess";
 
 /**
  * Named, persisted goal poses ("Dock", "Loading bay") the operator can save
@@ -31,7 +30,6 @@ const WaypointLibrary = ({
 }) => {
   const { t } = useT();
   const ros = useRos();
-  const waypointAccess = useRoleAccess("Engineer");
   const [name, setName] = useState("");
   const [pointType, setPointType] = useState("inspection");
   const [hasPose, setHasPose] = useState(false);
@@ -153,12 +151,12 @@ const WaypointLibrary = ({
           placeholder={t(
             hasPose ? "e.g. Dock, Loading bay" : "Waiting for pose…",
           )}
-          disabled={!hasPose || !mapId || !waypointAccess.allowed}
+          disabled={!hasPose || !mapId}
           className="min-w-0 flex-1 rounded-lg border border-borderSubtle bg-bgSurface px-3 py-1.5 text-xs text-textWhiteHover placeholder:text-themeTextGray disabled:opacity-50"
         />
         <button
           onClick={handleSave}
-          disabled={!hasPose || !mapId || !waypointAccess.allowed}
+          disabled={!hasPose || !mapId}
           className="shrink-0 rounded-lg border border-themeBlue px-3 py-1.5 text-xs font-semibold text-themeBlue transition-colors hover:bg-themeBlue hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
         >
           {t("Save here")}
@@ -171,7 +169,6 @@ const WaypointLibrary = ({
             id="new-waypoint-type"
             value={pointType}
             onChange={(event) => setPointType(event.target.value)}
-            disabled={!waypointAccess.allowed}
             className="rounded border border-borderSubtle bg-bgSurface px-2 py-1"
           >
             <option value="inspection">巡检点</option>
@@ -193,7 +190,6 @@ const WaypointLibrary = ({
             {t("Cached snapshot")}: {new Date(observedAt).toLocaleString()}
           </span>
         )}
-        {!waypointAccess.allowed && <span>{t(waypointAccess.reason)}</span>}
       </div>
       {error && (
         <p className="mb-2 text-xs text-statusRed">
@@ -208,7 +204,7 @@ const WaypointLibrary = ({
           </span>
           <button
             onClick={handleImport}
-            disabled={!waypointAccess.allowed || loading}
+            disabled={loading}
             className="rounded border border-themeBlue px-2 py-1 text-themeBlue disabled:opacity-40"
           >
             {t("Preview and import")}
@@ -247,7 +243,7 @@ const WaypointLibrary = ({
                 aria-label={`${wp.name} 点位类型`}
                 value={wp.point_type || "inspection"}
                 onChange={(event) => handleTypeChange(wp, event.target.value)}
-                disabled={!waypointAccess.allowed || stale}
+                disabled={stale}
                 className="max-w-32 rounded border border-borderSubtle bg-bgCard px-1 py-0.5 text-[10px] text-themeTextGray disabled:opacity-40"
               >
                 <option value="inspection">巡检点</option>
@@ -268,7 +264,6 @@ const WaypointLibrary = ({
               </span>
               <button
                 onClick={() => handleRemove(wp)}
-                disabled={!waypointAccess.allowed}
                 className="text-themeTextGray hover:text-statusRed"
                 aria-label={`Delete ${wp.name}`}
               >

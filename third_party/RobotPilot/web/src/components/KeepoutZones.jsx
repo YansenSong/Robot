@@ -135,7 +135,7 @@ export const KeepoutZonesEditor = ({
     <>
       {!canEdit && (
         <p className="mt-2 text-xs text-statusYellow">
-          {permissionReason || "需要 Engineer 权限"}
+          {permissionReason || "当前操作完成后可继续编辑。"}
         </p>
       )}
       <p className="mt-1 text-xs leading-5 text-themeTextGray">
@@ -248,7 +248,7 @@ export const KeepoutZonesEditor = ({
       </div>}
       {section !== "coordinates" && !canEdit && (
         <p className="text-xs text-statusYellow">
-          {permissionReason || "需要 Engineer 权限"}
+          {permissionReason || "当前操作完成后可继续编辑。"}
         </p>
       )}
       {section !== "coordinates" && error && (

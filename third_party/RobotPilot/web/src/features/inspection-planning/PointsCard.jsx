@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import { DashboardCard } from "../../shared/ui/Dashboard";
-import { useRoleAccess } from "../../shared/auth/roleAccess";
 import {
   deleteInspectionPoint,
   saveInspectionPoint,
@@ -54,7 +53,6 @@ export default function PointsCard({
   onSaved,
   focusPoint,
 }) {
-  const access = useRoleAccess("Engineer");
   const [selectedId, setSelectedId] = useState("");
   const [form, setForm] = useState(emptyForm);
   const [query, setQuery] = useState("");
@@ -123,7 +121,7 @@ export default function PointsCard({
       ),
     );
   const save = async () => {
-    if (!access.allowed || busy || stale || !mapId) return;
+    if (busy || stale || !mapId) return;
     const x = Number(form.x),
       y = Number(form.y),
       yaw = Number(form.yaw);
@@ -179,7 +177,6 @@ export default function PointsCard({
   const remove = async () => {
     if (
       !selected ||
-      !access.allowed ||
       busy ||
       !window.confirm(`删除巡检点“${selected.name}”？`)
     )
@@ -225,7 +222,7 @@ export default function PointsCard({
       </p>
       <div className="flex flex-wrap gap-2">
         <button
-          disabled={!access.allowed || stale}
+          disabled={stale}
           onClick={() => onSelectMap(selected ? "edit" : "create")}
           className="rounded border border-themeBlue px-3 py-2 text-xs disabled:opacity-40"
         >
@@ -394,14 +391,14 @@ export default function PointsCard({
       )}
       <div className="flex gap-2">
         <button
-          disabled={!access.allowed || busy || stale}
+          disabled={busy || stale}
           onClick={save}
           className="rounded bg-themeBlue px-4 py-2 text-sm text-white disabled:opacity-40"
         >
           {busy ? "保存中…" : "保存巡检点"}
         </button>
         <button
-          disabled={!selected || !access.allowed || busy}
+          disabled={!selected || busy}
           onClick={remove}
           className="rounded border border-statusRed px-3 py-2 text-xs text-statusRed disabled:opacity-40"
         >

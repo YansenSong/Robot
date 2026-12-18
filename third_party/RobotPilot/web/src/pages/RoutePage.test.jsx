@@ -10,7 +10,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("../app/App", async () => {
   const ReactModule = await import("react");
-  return { AuthContext: ReactModule.createContext({ robotId: "robot-1" }) };
+  return { RobotContext: ReactModule.createContext({ robotId: "robot-1" }) };
 });
 vi.mock("../shared/hooks/useRobotStatus", () => ({
   default: () => ({
@@ -19,9 +19,6 @@ vi.mock("../shared/hooks/useRobotStatus", () => ({
       current_map: { map_id: "map-a", map_version_id: "v1", stale: false },
     },
   }),
-}));
-vi.mock("../shared/auth/roleAccess", () => ({
-  useRoleAccess: () => ({ allowed: true }),
 }));
 vi.mock("../shared/i18n/i18n", () => ({ useT: () => ({ t: (text) => text }) }));
 vi.mock("../components/Map", () => ({

@@ -1,15 +1,13 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
-import { AuthContext, useRos, useRosStatus } from "../../app/App";
+import { RobotContext, useRos, useRosStatus } from "../../app/App";
 import { apiFetch } from "../api/apiFetch";
-import { useRoleAccess } from "../auth/roleAccess";
 
 /** Map rules are authoritative on the robot and scoped to the active map. */
 export default function useKeepoutZones() {
   const ros = useRos();
-  const { robotId } = useContext(AuthContext);
+  const { robotId } = useContext(RobotContext);
   const status = useRosStatus();
-  const editAccess = useRoleAccess("Engineer");
   const [snapshot, setSnapshot] = useState(null);
   const [observedAt, setObservedAt] = useState(null);
   const [connected, setConnected] = useState(false);
@@ -220,10 +218,6 @@ export default function useKeepoutZones() {
 
   const send = useCallback(
     (action, rule) => {
-      if (!editAccess.allowed) {
-        setError(editAccess.reason);
-        return false;
-      }
       if (
         !snapshotFresh ||
         !snapshot?.map_key ||
@@ -262,7 +256,7 @@ export default function useKeepoutZones() {
       }, 5000);
       return true;
     },
-    [editAccess, snapshot, snapshotFresh],
+    [snapshot, snapshotFresh],
   );
 
   return {
@@ -297,8 +291,8 @@ export default function useKeepoutZones() {
       now - (speedControl?.observedAt || 0) <= 500
         ? speedControl?.actual_speed_mps ?? null
         : null,
-    canEdit: editAccess.allowed,
-    permissionReason: editAccess.reason,
+    canEdit: true,
+    permissionReason: "",
     upsertRule: (rule) => send("upsert", rule),
     setRuleEnabled: (id, enabled) => send("set_enabled", { id, enabled }),
     deleteRule: (id) => send("delete", { id }),

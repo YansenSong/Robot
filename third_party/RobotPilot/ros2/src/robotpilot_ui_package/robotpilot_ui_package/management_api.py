@@ -4,11 +4,10 @@ import time
 
 from flask import Response, abort, g, jsonify, request, stream_with_context
 
-from .auth import COOKIE_NAME, require_role
 from .management_operations import OperationJournal, validate_operation
 
 
-def register_management_api(app, bridge_provider, robot_id, auth_store=None, journal_provider=None):
+def register_management_api(app, bridge_provider, robot_id, journal_provider=None):
     prefix = "/api/v1/robots/<robot_id>"
 
     def journal():
@@ -23,7 +22,7 @@ def register_management_api(app, bridge_provider, robot_id, auth_store=None, jou
         if not 8 <= len(key) <= 128:
             abort(400, "Idempotency-Key must contain 8–128 characters")
         try:
-            operation, created = journal().reserve(robot_id, kind, body, key, g.identity["username"], g.request_id)
+            operation, created = journal().reserve(robot_id, kind, body, key, "local", g.request_id)
         except ValueError as error:
             abort(409, str(error))
         response = jsonify(operation)
@@ -32,7 +31,6 @@ def register_management_api(app, bridge_provider, robot_id, auth_store=None, jou
         return response
 
     @app.post(prefix + "/map-operations")
-    @require_role("Engineer")
     def management_map_operation(robot_id):
         try:
             body = validate_operation("map", request.get_json(silent=True))
@@ -41,7 +39,6 @@ def register_management_api(app, bridge_provider, robot_id, auth_store=None, jou
         return submit(robot_id, "map", body)
 
     @app.post(prefix + "/route-operations")
-    @require_role("Engineer")
     def management_route_operation(robot_id):
         try:
             body = validate_operation("route", request.get_json(silent=True))
@@ -50,7 +47,6 @@ def register_management_api(app, bridge_provider, robot_id, auth_store=None, jou
         return submit(robot_id, "route", body)
 
     @app.post(prefix + "/software-stop/commands")
-    @require_role("Operator")
     def management_software_stop(robot_id):
         body = request.get_json(silent=True)
         if (not isinstance(body, dict) or set(body) - {"action", "reason"}
@@ -60,7 +56,6 @@ def register_management_api(app, bridge_provider, robot_id, auth_store=None, jou
         return submit(robot_id, "software_stop", {"action": body["action"], "reason": body.get("reason", "")})
 
     @app.get(prefix + "/operations/<operation_id>")
-    @require_role("Viewer")
     def management_operation(robot_id, operation_id):
         operation = journal().get(robot_id, operation_id)
         if operation is None:
@@ -68,19 +63,17 @@ def register_management_api(app, bridge_provider, robot_id, auth_store=None, jou
         return jsonify(operation)
 
     @app.post(prefix + "/operations/<operation_id>/reconcile")
-    @require_role("Engineer")
     def management_reconcile(robot_id, operation_id):
         body = request.get_json(silent=True)
         if (not isinstance(body, dict) or set(body) != {"note"}
                 or not isinstance(body["note"], str) or not 1 <= len(body["note"].strip()) <= 1000):
             abort(400, "A reconciliation note is required (1–1000 characters)")
         try:
-            return jsonify(journal().reconcile(robot_id, operation_id, body["note"].strip(), g.identity["username"]))
+            return jsonify(journal().reconcile(robot_id, operation_id, body["note"].strip(), "local"))
         except ValueError as error:
             abort(409, str(error))
 
     @app.get(prefix + "/operations/events")
-    @require_role("Viewer")
     def management_operation_events(robot_id):
         try:
             cursor = int(request.headers.get("Last-Event-ID", "0"))
@@ -88,13 +81,10 @@ def register_management_api(app, bridge_provider, robot_id, auth_store=None, jou
                 raise ValueError()
         except ValueError:
             abort(400, "Last-Event-ID must be a nonnegative integer")
-        token = request.cookies.get(COOKIE_NAME)
 
         def stream():
             nonlocal cursor
             for _ in range(150):
-                if auth_store is not None and auth_store.session(token) is None:
-                    return
                 events = journal().events(robot_id, cursor)
                 for event_id, operation in events:
                     cursor = event_id
@@ -107,7 +97,6 @@ def register_management_api(app, bridge_provider, robot_id, auth_store=None, jou
                         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     @app.get(prefix + "/routes/current")
-    @require_role("Viewer")
     def management_route_current(robot_id):
         bridge = bridge_provider()
         if bridge is None or not hasattr(bridge, "route_draft_snapshot"):
@@ -118,7 +107,6 @@ def register_management_api(app, bridge_provider, robot_id, auth_store=None, jou
         return jsonify(value)
 
     @app.get(prefix + "/telemetry")
-    @require_role("Viewer")
     def management_telemetry_contract(robot_id):
         return jsonify({
             "schema_version": 1,

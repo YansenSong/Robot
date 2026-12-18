@@ -1,6 +1,5 @@
 import React, { useContext, useEffect, useMemo, useState } from "react";
-import { AuthContext } from "../../app/App";
-import { useRoleAccess } from "../../shared/auth/roleAccess";
+import { RobotContext } from "../../app/App";
 import {
   listInspectionMissions,
   startInspectionMission,
@@ -14,8 +13,7 @@ export default function SavedInspectionMissionsCard({
   active,
   onPreview,
 }) {
-  const { robotId } = useContext(AuthContext);
-  const access = useRoleAccess("Operator");
+  const { robotId } = useContext(RobotContext);
   const [missions, setMissions] = useState([]);
   const [selectedId, setSelectedId] = useState("");
   const [loading, setLoading] = useState(false);
@@ -74,8 +72,7 @@ export default function SavedInspectionMissionsCard({
     waypoints.length > 0 &&
     !stale &&
     !active &&
-    !busy &&
-    access.allowed;
+    !busy;
 
   const execute = async () => {
     if (!canExecute || !window.confirm(`执行巡检任务“${selected.name}”？`))
@@ -160,9 +157,6 @@ export default function SavedInspectionMissionsCard({
         <p className="text-xs text-statusYellow">
           机器人或地图状态已过期，暂不能执行。
         </p>
-      )}
-      {!access.allowed && (
-        <p className="text-xs text-statusYellow">{access.reason}</p>
       )}
       <div className="grid grid-cols-2 gap-2">
         <button

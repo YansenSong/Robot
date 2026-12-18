@@ -18,7 +18,7 @@ from ament_index_python.packages import get_package_share_directory
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from .auth import install_auth, require_role, validate_auth_transport, validate_bind_host
+from .request_context import install_request_context
 from .platform_api import (
     PlatformStore,
     RobotBridge,
@@ -31,28 +31,14 @@ from .recording_maintenance import prune_finished_recordings
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# AUTH_MODE=open is only for loopback development. local uses server-side
-# sessions; external remains unavailable until an OIDC integration exists.
-# ─────────────────────────────────────────────────────────────────────────
-VALID_AUTH_MODES = {"open", "local", "external"}
-IMPLEMENTED_AUTH_MODES = {"open", "local"}
-
-REQUESTED_AUTH_MODE = os.environ.get("AUTH_MODE", "open").strip().lower()
-if REQUESTED_AUTH_MODE not in IMPLEMENTED_AUTH_MODES:
-    raise RuntimeError(f"AUTH_MODE={REQUESTED_AUTH_MODE!r} is unavailable; refusing to start")
-AUTH_MODE = REQUESTED_AUTH_MODE
-AUTH_MODE_WARNING = None
 DATA_DIR = data_directory()
 ROBOT_ID = setting("ROBOT_ID", os.environ.get("ROBOT_ID", "robot-001"))
-AUTH_DB_PATH = setting("AUTH_DB", os.path.join(DATA_DIR, "auth.sqlite3"))
 PLATFORM_DB_PATH = setting("PLATFORM_DB", os.path.join(DATA_DIR, "platform.sqlite3"))
 PLATFORM_BRIDGE = None
 PLATFORM_STORE = None
 
 
 def is_local_address(addr):
-    """如果 addr 是 loopback/private/link-local IP（即“本地网络”）则返回 True。
-    仅用于在 AUTH_MODE=open 时向操作员显示提示，不用于访问控制。"""
     if not addr:
         return False
     try:
@@ -572,7 +558,7 @@ def add_api_headers(response):
     if request.path.startswith("/api/"):
         response.headers["X-Request-Id"] = getattr(g, "request_id", "")
         if PLATFORM_STORE is not None and request.method not in ("GET", "HEAD", "OPTIONS"):
-            identity = getattr(g, "identity", {})
+            identity = {"username": "local", "robot_id": ROBOT_ID}
             response = audit_api_response(
                 response,
                 PLATFORM_STORE,
@@ -589,7 +575,7 @@ def add_api_headers(response):
         response.headers["Access-Control-Allow-Origin"] = request.headers["Origin"]
         response.headers["Vary"] = "Origin"
         response.headers["Access-Control-Allow-Credentials"] = "true"
-        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-CSRF-Token, Idempotency-Key, X-Request-ID, If-Match, Last-Event-ID"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Idempotency-Key, X-Request-ID, If-Match, Last-Event-ID"
         response.headers["Access-Control-Expose-Headers"] = "X-Request-Id, Location"
         response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
     return response
@@ -611,28 +597,22 @@ def handle_http_error(error):
     return error
 
 
-@app.route("/api/auth/status", methods=["GET"])
-def auth_status():
+@app.route("/api/robot/status", methods=["GET"])
+def robot_status():
     remote_addr = request.remote_addr
     robot_mode = os.environ.get("ROBOT_MODE", "unknown").strip().lower()
     if robot_mode not in ("simulation", "hardware"):
         robot_mode = "unknown"
     return jsonify(
         {
-            "mode": AUTH_MODE,
             "robot_mode": robot_mode,
             "robot_id": ROBOT_ID,
-            "requestedMode": REQUESTED_AUTH_MODE,
-            "implemented": REQUESTED_AUTH_MODE in IMPLEMENTED_AUTH_MODES,
-            "warning": AUTH_MODE_WARNING,
-            "remoteAddr": remote_addr,
             "isLocalNetwork": is_local_address(remote_addr),
         }
     )
 
 
 @app.get("/api/camera/stream")
-@require_role("Viewer")
 def camera_stream():
     topic = request.args.get("topic", "")
     if topic not in ("/depth_camera/image_raw", "/depth_camera/depth/image_raw"):
@@ -1164,6 +1144,8 @@ def serve_ros_libs(filename: str):
 @app.route("/", defaults={"path": ""})
 @app.route("/<path:path>")
 def serve_spa(path: str):
+    if path.startswith("api/"):
+        abort(404)
     # If someone requests a real file that exists in the build root (e.g., favicon.ico)
     requested = os.path.join(REACT_BUILD_DIR, path)
     if path and os.path.exists(requested) and os.path.isfile(requested):
@@ -1173,7 +1155,7 @@ def serve_spa(path: str):
     return send_from_directory(REACT_BUILD_DIR, "index.html")
 
 
-AUTH_STORE = install_auth(app, AUTH_MODE, AUTH_DB_PATH, ROBOT_ID)
+install_request_context(app, ROBOT_ID)
 
 
 class _PlatformStoreProxy:
@@ -1183,9 +1165,9 @@ class _PlatformStoreProxy:
         return getattr(PLATFORM_STORE, name)
 
 
-register_platform_api(app, lambda: PLATFORM_BRIDGE, _PlatformStoreProxy(), ROBOT_ID, AUTH_STORE)
+register_platform_api(app, lambda: PLATFORM_BRIDGE, _PlatformStoreProxy(), ROBOT_ID)
 
-register_management_api(app, lambda: PLATFORM_BRIDGE, ROBOT_ID, AUTH_STORE)
+register_management_api(app, lambda: PLATFORM_BRIDGE, ROBOT_ID)
 
 
 class ParamFlask(Node):
@@ -1195,8 +1177,7 @@ class ParamFlask(Node):
         self.declare_parameter("portApp", 5050)
 
 
-# Optional for loopback open development; required by AUTH_MODE=local because
-# its session cookie is Secure. Set both paths to enable HTTPS.
+# Optional HTTPS for local deployments.
 SSL_CERT_FILE = setting("UI_SSL_CERT", os.path.join(DATA_DIR, "certs", "cert.pem"))
 SSL_KEY_FILE = setting("UI_SSL_KEY", os.path.join(DATA_DIR, "certs", "key.pem"))
 
@@ -1210,13 +1191,13 @@ def main():
     try:
         host = node.get_parameter("appAddress").get_parameter_value().string_value
         port = node.get_parameter("portApp").get_parameter_value().integer_value
-        validate_bind_host(AUTH_MODE, host)
+        if host not in ("127.0.0.1", "::1", "localhost"):
+             raise RuntimeError("RobotPilot requires a loopback appAddress")
 
         ssl_context = None
         if os.path.exists(SSL_CERT_FILE) and os.path.exists(SSL_KEY_FILE):
             ssl_context = (SSL_CERT_FILE, SSL_KEY_FILE)
             node.get_logger().info(f"Serving HTTPS using {SSL_CERT_FILE}")
-        validate_auth_transport(AUTH_MODE, ssl_context is not None)
 
         PLATFORM_STORE = PlatformStore(PLATFORM_DB_PATH)
         PLATFORM_BRIDGE = RobotBridge(PLATFORM_STORE, ROBOT_ID)
@@ -1229,7 +1210,7 @@ def main():
         ros_thread.start()
 
         from .telemetry import TelemetryHub, TelemetryServer
-        telemetry_server = TelemetryServer(TelemetryHub(PLATFORM_BRIDGE), ROBOT_ID, AUTH_MODE, AUTH_STORE)
+        telemetry_server = TelemetryServer(TelemetryHub(PLATFORM_BRIDGE), ROBOT_ID)
 
         # threaded=True so one slow/stuck connection (e.g. a browser probing
         # with HTTP against the HTTPS port, or a stalled TLS handshake) cannot

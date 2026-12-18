@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import { DashboardCard } from "../../shared/ui/Dashboard";
-import { useRoleAccess } from "../../shared/auth/roleAccess";
 import {
   compileInspectionMission,
   deleteInspectionMission,
@@ -25,7 +24,6 @@ export default function TaskCard({
   onFocusPoint,
   requestedMissionId,
 }) {
-  const access = useRoleAccess("Operator");
   const [draft, setDraft] = useState(newDraft);
   const [dirty, setDirty] = useState(false);
   const [selectedPoint, setSelectedPoint] = useState("");
@@ -150,7 +148,7 @@ export default function TaskCard({
   if (!mapId || !mapVersionId || stale)
     issues.push("当前地图状态不可用或已过期");
   const save = async () => {
-    if (issues.length || !access.allowed || busy) return;
+    if (issues.length || busy) return;
     setBusy(true);
     setError("");
     setMessage("");
@@ -177,7 +175,6 @@ export default function TaskCard({
   const remove = async () => {
     if (
       !draft.id ||
-      !access.allowed ||
       busy ||
       !window.confirm(`删除任务“${draft.name}”？`)
     )
@@ -202,7 +199,6 @@ export default function TaskCard({
       dirty ||
       issues.length ||
       stale ||
-      !access.allowed ||
       busy ||
       !window.confirm(`执行任务“${draft.name}”？`)
     )
@@ -410,7 +406,7 @@ export default function TaskCard({
       <div className="flex flex-wrap gap-2">
         <button
           className="rounded bg-themeBlue px-4 py-2 text-sm text-white disabled:opacity-40"
-          disabled={!access.allowed || busy || issues.length > 0}
+          disabled={busy || issues.length > 0}
           onClick={save}
         >
           保存任务
@@ -418,7 +414,7 @@ export default function TaskCard({
         <button
           className={button}
           disabled={
-            !access.allowed || busy || !draft.id || dirty || issues.length > 0
+            busy || !draft.id || dirty || issues.length > 0
           }
           onClick={execute}
         >

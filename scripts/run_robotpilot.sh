@@ -55,14 +55,6 @@ if [[ "${1:-}" == "--backend-child" ]]; then
   run_backend
 fi
 
-# This launcher is for loopback-only development. AUTH_MODE=open is rejected
-# by Flask if someone changes the backend bind address to a remote interface.
-export AUTH_MODE="${AUTH_MODE:-open}"
-if [[ "${AUTH_MODE}" != "open" ]]; then
-  echo "ERROR: the Vite development launcher supports AUTH_MODE=open only. Use the built Flask app with HTTPS for AUTH_MODE=local." >&2
-  exit 1
-fi
-export VITE_AUTH_MODE=open
 VITE_HOST="${VITE_HOST:-127.0.0.1}"
 case "${VITE_HOST}" in
   127.0.0.1|localhost|::1) ;;
@@ -145,7 +137,6 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-echo "Development auth mode: ${AUTH_MODE}."
 echo "Robot mode: ${ROBOT_MODE}; battery source: ${BATTERY_SOURCE}."
 echo "Starting RobotPilot backend at http://127.0.0.1:5050/ ..."
 setsid bash "${BASH_SOURCE[0]}" --backend-child &

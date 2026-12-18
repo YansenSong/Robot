@@ -2,11 +2,11 @@ import React, { createContext } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import AgentPage from "./AgentPage";
-import { AuthContext } from "../app/App";
+import { RobotContext } from "../app/App";
 import useAgentSocket from "../features/agent/useAgentSocket";
 
 vi.mock("../app/App", () => ({
-  AuthContext: createContext({ mode: "open", robotId: "test" }),
+  RobotContext: createContext({ mode: "open", robotId: "test" }),
 }));
 vi.mock("../features/agent/useAgentSocket", () => ({ default: vi.fn() }));
 let agent;
@@ -71,16 +71,6 @@ test("shows tool result, connection failure, and stop control", () => {
   view.rerender(<AgentPage />);
   expect(screen.getByRole("alert").textContent).toContain("Gateway 未启动");
   expect(screen.getByRole("button", { name: "停止生成" }).disabled).toBe(true);
-});
-
-test("does not connect local-authenticated users to the open development gateway", () => {
-  render(
-    <AuthContext.Provider value={{ mode: "local", robotId: "test" }}>
-      <AgentPage />
-    </AuthContext.Provider>,
-  );
-  expect(screen.getByText(/本机 Vite 开发服务/)).toBeTruthy();
-  expect(useAgentSocket).not.toHaveBeenCalled();
 });
 
 test("tool-only assistant messages do not create an empty reply or duplicate author", () => {

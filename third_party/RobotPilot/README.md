@@ -25,7 +25,7 @@ bash scripts/run_robotpilot.sh
 ```
 
 前端地址为 `http://localhost:3000/`，ROS 后端地址为 `http://127.0.0.1:5050/`。
-该脚本仅用于本机开发，使用仅允许 loopback 监听的 `AUTH_MODE=open`，并把 Vite 绑定到 `127.0.0.1`。它会拒绝 `AUTH_MODE=local`，避免在无 TLS 的 Vite 开发服务器中误用安全 Cookie。可通过 `ROS_SETUP` 指定 ROS 环境脚本。按 `Ctrl+C` 会同时停止前后端。
+脚本将 Vite 和 Flask 限制在本机。可通过 ROS_SETUP 指定 ROS 环境脚本。按 Ctrl+C 同时停止前后端。
 
 Maps 页不启动建图节点。在 AckermannRobot 项目根目录运行 `bash scripts/mapping_mini.sh`，保持 LIO-SAM 运行，再在 Maps 页保存。保存会调用 `/lio_sam/save_map` 并运行已构建的 `third_party/pcd2pgm/build/pcd2gridmap`；结果保存在 `maps/ui/<group>/<map>/`，可作为 `bash scripts/nav_liorf_neupan.sh maps/ui/<group>/<map>` 的输入。Maps 页的 Switch 只切换 2D map_server 地图，不会热切换 LIORF 点云地图。
 
@@ -52,7 +52,7 @@ ros2 launch robotpilot_ui_package new_ui_launch.py
 当前检出版本没有 Dockerfile 或 Docker Compose 配置。S0 检查可运行 `bash scripts/check_s0.sh`；前端开发与构建步骤见
 [web/README.md](web/README.md)。
 
-`AUTH_MODE=local` 已支持登录、角色、CSRF 和带角色检查的 rosbridge gateway。局域网试运行仍需按部署环境配置 Flask HTTPS、反向代理 `/rosbridge`、Origin allowlist、ROS_DOMAIN_ID、地图与数据库路径和防火墙；步骤见[启动 Profiles](../../docs/deployment/run-profiles.md)。首次启动后执行 `AUTH_MODE=local python3 -m robotpilot_ui_package.auth <用户名> --role Admin` 创建管理员。仓库未自动安装 systemd service，也不会修改网络或证书。
+打开页面后直接进入工作台。RobotPilot 不管理账号，能访问服务的客户端可以发出操作指令。请勿将 UI、API 或 rosbridge 直接暴露给不受信任的网络。
 
 ## 仓库目录结构
 

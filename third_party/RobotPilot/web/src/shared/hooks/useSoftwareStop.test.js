@@ -7,9 +7,8 @@ import {
   softwareStopNeeded,
   isSoftwareStopStateFresh,
   parseSoftwareStopState,
-  softwareStopCapabilities,
 } from "./useSoftwareStop";
-import { AuthContext, RosContext, RosStatusContext } from "../../app/App";
+import { RobotContext, RosContext, RosStatusContext } from "../../app/App";
 import useSoftwareStop from "./useSoftwareStop";
 import { setRun } from "../missions/missionClient";
 
@@ -34,7 +33,7 @@ class FakeTopic {
 
 const wrapper = ({ children }) =>
   createElement(
-    AuthContext.Provider,
+    RobotContext.Provider,
     { value: { mode: "open", identity: null } },
     createElement(
       RosStatusContext.Provider,
@@ -123,25 +122,6 @@ describe("software stop state contract", () => {
         requestState: { status: "pending" },
       }),
     ).toBe(false);
-  });
-
-  it("uses Operator permission for stop and navigation recovery", () => {
-    expect(softwareStopCapabilities("local", { role: "Viewer" })).toEqual({
-      requestStop: false,
-      releaseStop: false,
-    });
-    expect(softwareStopCapabilities("local", { role: "Operator" })).toEqual({
-      requestStop: true,
-      releaseStop: true,
-    });
-    expect(softwareStopCapabilities("local", { role: "Engineer" })).toEqual({
-      requestStop: true,
-      releaseStop: true,
-    });
-    expect(softwareStopCapabilities("open", null)).toEqual({
-      requestStop: true,
-      releaseStop: true,
-    });
   });
 
   it("accepts a robot-confirmed active state with provenance and hardware boundary", () => {

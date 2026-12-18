@@ -12,8 +12,6 @@ describe("startOneOffMission", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url, options = {}) => {
-        if (String(url).endsWith("/auth/csrf"))
-          return response({ csrf_token: "csrf" });
         calls.push({ url: String(url), options });
         if (String(url).endsWith("/missions"))
           return response({ command_id: "save-1", status: "accepted" }, 202);
@@ -53,7 +51,6 @@ describe("sendStoredMissionCommand", () => {
   it("routes saved mission controls through the platform task API", async () => {
     const calls = [];
     vi.stubGlobal("fetch", vi.fn(async (url, options = {}) => {
-      if (String(url).endsWith("/auth/csrf")) return response({ csrf_token: "csrf" });
       calls.push({ url: String(url), options });
       return response({ command_id: `cmd-${calls.length}`, status: "accepted" }, 202);
     }));

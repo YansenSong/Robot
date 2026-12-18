@@ -15,7 +15,7 @@ from nav_status.msg import NavigationExecution, ControllerFeedback
 from std_msgs.msg import String
 from werkzeug.serving import make_server
 from mission_manager.node import MissionManager
-from robotpilot_ui_package.auth import install_auth
+from robotpilot_ui_package.request_context import install_request_context
 from robotpilot_ui_package.platform_api import PlatformStore, register_platform_api
 from test_platform_api import FakeBridge
 
@@ -64,10 +64,10 @@ def main():
         app=Flask(__name__)
         store=PlatformStore(directory+"/platform.sqlite3")
         register_platform_api(app,lambda:bridge,store,"robot-001")
-        install_auth(app,"open",directory+"/auth.sqlite3","robot-001")
-        @app.get("/api/auth/status")
-        def auth_status():
-            return jsonify({"robot_id":"robot-001","mode":"open","isLocalNetwork":True,"robot_mode":"simulation"})
+        install_request_context(app,"robot-001")
+        @app.get("/api/robot/status")
+        def robot_status():
+            return jsonify({"robot_id":"robot-001","isLocalNetwork":True,"robot_mode":"simulation"})
         store.create_waypoint("robot-001",{"map_id":"simulation/map-a","map_version_id":"simulation/map-a","name":"Home","x":1.,"y":2.,"yaw":0.,"action":"none","point_type":"inspection","source":"fixture","wait_time":0.,"enabled":True})
         @app.post("/fixture/arrival/<kind>")
         def arrival(kind):

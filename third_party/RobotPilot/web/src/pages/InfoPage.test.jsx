@@ -15,12 +15,12 @@ vi.mock("../shared/hooks/useRobotStatus", () => ({
   default: () => ({ snapshot: null, stale: true, error: "" }),
 }));
 
-import { AuthContext } from "../app/App";
+import { RobotContext } from "../app/App";
 import InfoPage from "./InfoPage";
 
 const wrapper = ({ children }) =>
   createElement(
-    AuthContext.Provider,
+    RobotContext.Provider,
     { value: { robotId: "robot-001" } },
     children,
   );

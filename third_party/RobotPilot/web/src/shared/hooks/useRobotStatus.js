@@ -1,13 +1,13 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
-import { AuthContext } from "../../app/App";
+import { RobotContext } from "../../app/App";
 import { apiFetch } from "../api/apiFetch";
 
 const POLL_MS = 5000;
 const STALE_MS = 12000;
 
 export default function useRobotStatus() {
-  const { robotId } = useContext(AuthContext);
+  const { robotId } = useContext(RobotContext);
   const [snapshot, setSnapshot] = useState(null);
   const [receivedAt, setReceivedAt] = useState(0);
   const [error, setError] = useState("");

@@ -25,7 +25,7 @@ class PlatformTest(unittest.IsolatedAsyncioTestCase):
                 if p.endswith("/missions"): return httpx.Response(202, json={"status":"accepted"})
                 if self.interrupt_start: raise httpx.ReadTimeout("lost acknowledgement")
                 return httpx.Response(202, json={"status":"accepted", "task_id":"task1", "command_id":"command1"})
-            if p == "/api/auth/status": return httpx.Response(200, json={"robot_id":"robot-001", "mode":"open", "isLocalNetwork":True, "robot_mode":"simulation"})
+            if p == "/api/robot/status": return httpx.Response(200, json={"robot_id":"robot-001", "isLocalNetwork":True, "robot_mode":"simulation"})
             if p.endswith("/status"): return httpx.Response(200,json=self.status)
             if p.endswith("/waypoints"): return httpx.Response(200,json={"waypoints":[{"waypoint_id":"wp1", "name":"Home", "enabled":True,"map_version_id":"v1", "x":1.,"y":2.,"yaw":0.}]})
             if p.endswith("/tasks"): return httpx.Response(200,json={"current":None,"history":[]})

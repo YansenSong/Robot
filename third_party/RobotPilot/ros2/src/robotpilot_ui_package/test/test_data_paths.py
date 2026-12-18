@@ -3,6 +3,7 @@ from robotpilot_ui_package.data_paths import data_directory, setting
 
 def test_existing_data_directory_remains_available(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     legacy = tmp_path / ".openamr_ui"
     legacy.mkdir()
     assert data_directory() == str(legacy)
@@ -13,9 +14,9 @@ def test_existing_data_directory_remains_available(monkeypatch, tmp_path):
 
 
 def test_new_environment_name_takes_precedence(monkeypatch):
-    monkeypatch.setenv("OPENAMR_AUTH_DB", "/legacy/auth.sqlite3")
-    monkeypatch.setenv("ROBOTPILOT_AUTH_DB", "/current/auth.sqlite3")
-    assert setting("AUTH_DB", "unused") == "/current/auth.sqlite3"
+    monkeypatch.setenv("OPENAMR_PLATFORM_DB", "/legacy/platform.sqlite3")
+    monkeypatch.setenv("ROBOTPILOT_PLATFORM_DB", "/current/platform.sqlite3")
+    assert setting("PLATFORM_DB", "unused") == "/current/platform.sqlite3"
 
 
 def test_data_directory_can_be_configured_without_changing_home(monkeypatch, tmp_path):

@@ -53,8 +53,6 @@ const ZH = {
     "仅当机器人和电池数据源都处于仿真模式时，才能使用这些场景控制。此处不会执行真实充电或停靠操作。",
   "Scenario was not accepted.": "场景请求未被接受。",
   "Scenario request failed.": "场景请求失败。",
-  "Engineer permission is required to change simulation scenarios.":
-    "更改仿真场景需要工程师权限。",
   "Sending…": "正在发送…",
   Charging: "充电中",
   "Not charging": "未充电",
@@ -103,7 +101,6 @@ const ZH = {
   Previous: "上一页",
   Next: "下一页",
   "Page offset": "分页偏移",
-  "Log downloads require Operator permission.": "下载日志需要操作员权限。",
   "Rosbag recordings": "Rosbag 录制",
   "Log download failed": "日志下载失败",
   "Browser-only joystick command limits. They are not a robot-side speed safety limit and are not shared with other operators.":
@@ -717,8 +714,6 @@ const ZH = {
   Heading: "朝向",
   "Radians per second — how fast the robot is turning in place":
     "弧度每秒，表示机器人原地旋转速度",
-  "This robot's controls are reachable from outside your local network with no authentication (AUTH_MODE=open) — anyone who can reach this address can operate the robot. Restrict network access, or set AUTH_MODE once a supported mode is available.":
-    "此机器人的控制界面可从本地网络外访问，且未启用身份验证（AUTH_MODE=open）。能访问此地址的人都可操作机器人，请限制网络访问。",
   "Dismiss warning": "关闭警告",
   "Gamepad connected — left stick drives": "手柄已连接，可用左摇杆驾驶",
   "Add zone": "添加区域",

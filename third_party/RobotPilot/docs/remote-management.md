@@ -11,20 +11,19 @@
                               现场ROS节点、操作数据库
 ```
 
-沿用项目启动方式启动UI后端；需**重启Flask、folders_handler和route_store三个进程**以加载这次更改，不要仅刷新网页。非symlink部署需重新构建安装robotpilot_ui_package；package.xml新增sensor_msgs运行依赖。使用现有支持websockets 15 API的Python环境，与项目rosbridge_gateway一致。
+沿用项目启动方式启动UI后端；需**重启Flask、folders_handler和route_store三个进程**以加载这次更改，不要仅刷新网页。非symlink部署需重新构建安装robotpilot_ui_package；package.xml新增sensor_msgs运行依赖。使用现有支持websockets 15 API的Python环境。
 
 新增操作数据库为独立SQLite schema版本1，默认 `~/.robotpilot_ui/operations.sqlite3`（如已有旧数据目录则沿用data_paths兼容路径），不改变现有platform数据库schema8。API进程与两个资源工作节点必须在同一现场主机、同一系统用户下运行，或使用同一个本地可写数据库路径；这版不支持把这些工作节点分散部署到不同机器或启动多个相同资源worker副本。
 
 |环境变量|默认值/用途|
 |---|---|
 |ROBOT_ID|robot-001；三个进程一致|
-|AUTH_MODE|公司远程部署使用local，沿用会话、角色与CSRF|
 |ROBOTPILOT_DATA_DIR|可选，所有资源进程一致|
 |ROBOTPILOT_OPERATIONS_DB|可选，操作数据库绝对路径；所有资源进程一致|
 |ROBOTPILOT_ALLOWED_ORIGINS|逗号分隔的完整公司前端Origin，如https://robot.example.com；配置后同时用于CORS和遥测Origin校验|
 |ROBOTPILOT_TELEMETRY_PORT|9092，仅监听127.0.0.1，由同源TLS代理对外提供|
 |ROBOTPILOT_TELEMETRY_POINTCLOUD_TOPIC|/liorf_localization/mapping/cloud_registered_raw；仅服务端可配置，客户端不能传ROS话题|
-|ROBOTPILOT_UI_SSL_CERT / ROBOTPILOT_UI_SSL_KEY|Flask local模式证书/密钥，沿用已有配置|
+|ROBOTPILOT_UI_SSL_CERT / ROBOTPILOT_UI_SSL_KEY|Flask 可选 HTTPS 证书/密钥，沿用已有配置|
 
 通过new_ui_launch.py读取包目录.env时，ROBOT_ID、DATA_DIR和OPERATIONS_DB相关设置会同时传给地图/路线节点。不要让API和worker各自读到不同操作库。示例：[Nginx代理片段](../examples/management-proxy.nginx.conf)；它是需要合并到实际TLS站点的片段，没有自动安装或修改网络。Vite开发代理已加入业务遥测WS转发，使用9092默认端口。
 
@@ -32,31 +31,30 @@
 
 ## 2. 新增业务接口清单
 
-`R=/api/v1/robots/{robot_id}`。继承现有Cookie、CSRF、机器人归属和写操作审计规则。
+`R=/api/v1/robots/{robot_id}`。保留机器人编号校验及写操作审计。服务无登录，请在网络层限制访问。
 
-|方法|路径|作用|角色|
-|---|---|---|---|
-|POST|R/map-operations|保存/切换/管理地图|Engineer|
-|POST|R/route-operations|编辑、保存和管理路线|Engineer|
-|POST|R/software-stop/commands|请求停止或释放停止|Operator|
-|GET|R/operations/{operation_id}|查询一次操作状态|Viewer|
-|POST|R/operations/{operation_id}/reconcile|人工核实未知结果后解除操作阻塞|Engineer|
-|GET|R/operations/events|持久化操作SSE事件|Viewer|
-|GET|R/routes/current|当前路线草稿的业务数据|Viewer|
-|GET|R/telemetry|获取遥测协议能力和连接路径|Viewer|
-|WebSocket|R/telemetry/ws|按需读取地图/点云|已登录、归属本站机器人|
+|方法|路径|作用|
+|---|---|---|
+|POST|R/map-operations|保存/切换/管理地图|
+|POST|R/route-operations|编辑、保存和管理路线|
+|POST|R/software-stop/commands|请求停止或释放停止|
+|GET|R/operations/{operation_id}|查询一次操作状态|
+|POST|R/operations/{operation_id}/reconcile|人工核实未知结果后解除操作阻塞|
+|GET|R/operations/events|持久化操作SSE事件|
+|GET|R/routes/current|当前路线草稿的业务数据|
+|GET|R/telemetry|获取遥测协议能力和连接路径|
+|WebSocket|R/telemetry/ws|按需读取地图/点云|
 
-现有任务、巡检、排程REST不变；一般机器人状态继续使用 `R/status` 和 `R/events`。新操作使用独立operation_id，不是旧Mission命令command_id。新增8个HTTP操作后，Flask业务HTTP操作共105个（包括SSE/相机流，不计自动HEAD/OPTIONS与可选Agent）。
+现有任务、巡检、排程REST不变；一般机器人状态继续使用 `R/status` 和 `R/events`。新操作使用独立operation_id，不是旧Mission命令command_id。
 
 ## 3. 操作生命周期、重试与事件
 
-所有POST操作提交接口必带 `Idempotency-Key`（8–128字符），同一业务动作重试复用同一个key；不同动作不得复用。local模式还需X-CSRF-Token。例：
+所有POST操作提交接口必带 `Idempotency-Key`（8–128字符），同一业务动作重试复用同一个key；不同动作不得复用。例：
 
 ```http
 POST /api/v1/robots/robot-001/map-operations
 Content-Type: application/json
 Idempotency-Key: company-map-save-001
-X-CSRF-Token: 登录返回的token
 
 {"action":"save","parameters":{"group":"CampusA","map":"Floor1"}}
 ```
@@ -105,7 +103,7 @@ data: {"operation_id":"...","status":"running","phase":"converting"}
 
 ```
 
-data实际为完整Operation对象。Last-Event-ID续接，ID属于本操作库，与R/events、R/events/history各自游标不通用。每2秒检查、最多150轮自动断开；客户端重连。保留每机器人最近10000条变更事件；较早记录需按已保存operation_id查询，不保证无限SSE回放。会话失效后断流。状态静止时发送keepalive。
+data实际为完整Operation对象。Last-Event-ID续接，ID属于本操作库，与R/events、R/events/history各自游标不通用。每2秒检查、最多150轮自动断开；客户端重连。保留每机器人最近10000条变更事件；较早记录需按已保存operation_id查询，不保证无限SSE回放。状态静止时发送keepalive。
 
 ## 4. 地图操作参数
 
@@ -168,7 +166,7 @@ operation_id同时用于机器人request_id。只有收到同ID、active符合�
 wss://robot.example.com/api/v1/robots/robot-001/telemetry/ws
 ```
 
-仅支持只读业务消息，不接受ROS op/topic/service。local模式校验Cookie、Origin、机器人归属，并持续检查会话变化；不需要CSRF写token。最多16连接，单条客户端消息≤4096字节；慢客户端发送超时3秒后断开（1013）。4401会话无效、4403来源拒绝、4404路径/机器人不匹配。
+仅支持只读业务消息，不接受ROS op/topic/service。校验 Origin 和机器人编号。
 
 订阅：
 
@@ -206,6 +204,6 @@ encoding=json时data是对象；gzip+base64时data是对payload JSON先UTF-8编�
 
 ## 8. 验证范围
 
-自动化覆盖操作幂等与竞争领取、超时/重启恢复、未知结果阻塞、路线文件读写与地图身份校验、符号链接写入拒绝、认证/CSRF/SSE续接、点云步长/大小端/采样/压缩、WebSocket登录/Origin/机器人隔离和订阅清理。原平台API、地图保存/切换等已有回归一并运行。
+自动化覆盖操作幂等与竞争领取、超时/重启恢复、未知结果阻塞、路线文件读写与地图身份校验、符号链接写入拒绝、SSE续接、点云步长/大小端/采样/压缩、WebSocket Origin/机器人隔离和订阅清理。原平台API、地图保存/切换等已有回归一并运行。
 
 尚未在公司网络或实车上做最终联调。本次没有自动部署反向代理、修改机器人运行进程或触发实车操作；远程使用前需按目标环境配置TLS/Origin/网络并重启构建后的服务。

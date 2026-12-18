@@ -1,7 +1,6 @@
 import React, { useContext, useState } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
-import { AuthContext, ThemeContext, useRosStatus } from "../app/App";
-import { apiFetch } from "../shared/api/apiFetch";
+import { NavLink } from "react-router-dom";
+import { ThemeContext, useRosStatus } from "../app/App";
 import { IconButton, StatusBadge } from "../shared/ui/Dashboard";
 import { NAV_REGISTRY } from "../pages/registry";
 import { useT } from "../shared/i18n/i18n";
@@ -257,8 +256,6 @@ const Logo = ({ onClick }) => {
 };
 
 const Header = ({ showLogs, onToggleLogs }) => {
-  const auth = useContext(AuthContext);
-  const navigate = useNavigate();
   const status = useRosStatus();
   const { theme, toggleTheme } = useContext(ThemeContext);
   const { t, lang, setLang } = useT();
@@ -266,17 +263,6 @@ const Header = ({ showLogs, onToggleLogs }) => {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const closeMenu = () => setMenuOpen(false);
-  const logout = async () => {
-    try {
-      await apiFetch("/api/v1/auth/logout", { method: "POST" });
-    } catch (error) {
-      console.warn("Could not complete logout request", error);
-    } finally {
-      auth.setIdentity(null);
-      navigate("/login", { replace: true });
-    }
-  };
-
   return (
     <>
       {/* Desktop: fixed vertical sidebar */}
@@ -353,26 +339,6 @@ const Header = ({ showLogs, onToggleLogs }) => {
               </IconButton>
             </div>
           </div>
-          {auth.mode === "local" && auth.identity && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-borderSubtle bg-bgSurface/50 px-3 py-2">
-              <span
-                className="min-w-0 truncate text-xs text-themeTextGray"
-                title={auth.identity.username}
-              >
-                {auth.identity.username}
-                <span className="ml-2 text-[10px] opacity-70">
-                  {auth.identity.role}
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={logout}
-                className="shrink-0 font-[RobotoMono] text-[10px] font-semibold text-themeBlue hover:text-textWhiteHover"
-              >
-                退出
-              </button>
-            </div>
-          )}
         </div>
       </aside>
 
@@ -426,20 +392,6 @@ const Header = ({ showLogs, onToggleLogs }) => {
                 <StatusBadge status={status} label={label} pulse={pulse} />
               </div>
               <nav className="grid gap-1" aria-label={t("Mobile navigation")}>
-                {auth.mode === "local" && auth.identity && (
-                  <div className="flex items-center justify-between border-b border-borderSubtle px-3 py-2 text-xs text-themeTextGray">
-                    <span className="truncate">
-                      {auth.identity.username} · {auth.identity.role}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={logout}
-                      className="ml-3 shrink-0 font-semibold text-themeBlue"
-                    >
-                      退出登录
-                    </button>
-                  </div>
-                )}
                 {getNavGroups().map((group) => (
                   <div key={group.en}>
                     <p className="px-3 pb-1 pt-3 font-[RobotoMono] text-[10px] font-semibold uppercase tracking-[0.14em] text-themeTextGray">

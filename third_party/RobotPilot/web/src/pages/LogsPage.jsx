@@ -1,9 +1,8 @@
 import React, { useCallback, useContext, useEffect, useState } from "react";
 import { toast } from "react-toastify";
 
-import { AuthContext } from "../app/App";
+import { RobotContext } from "../app/App";
 import { apiFetch } from "../shared/api/apiFetch";
-import { useRoleAccess } from "../shared/auth/roleAccess";
 import {
   DashboardCard,
   EmptyState,
@@ -15,9 +14,7 @@ const PAGE_SIZE = 50;
 
 const LogsPage = () => {
   const { t } = useT();
-  const { robotId } = useContext(AuthContext);
-  const readAccess = useRoleAccess("Viewer");
-  const downloadAccess = useRoleAccess("Operator");
+  const { robotId } = useContext(RobotContext);
   const [logs, setLogs] = useState([]);
   const [offset, setOffset] = useState(0);
   const [nextOffset, setNextOffset] = useState(null);
@@ -25,7 +22,7 @@ const LogsPage = () => {
   const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
-    if (!robotId || !readAccess.allowed) return;
+    if (!robotId) return;
     setLoading(true);
     try {
       const params = new URLSearchParams({
@@ -48,14 +45,13 @@ const LogsPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [offset, readAccess.allowed, robotId]);
+  }, [offset, robotId]);
 
   useEffect(() => {
     refresh();
   }, [refresh]);
 
   const download = async (log) => {
-    if (!downloadAccess.allowed) return;
     try {
       const response = await apiFetch(
         `/api/v1/robots/${encodeURIComponent(
@@ -84,16 +80,6 @@ const LogsPage = () => {
         )}
       />
 
-      {!readAccess.allowed && (
-        <p className="rounded-lg border border-statusYellow/40 p-3 text-xs text-statusYellow">
-          {t(readAccess.reason)}
-        </p>
-      )}
-      {!downloadAccess.allowed && (
-        <p className="text-xs text-themeTextGray">
-          {t("Log downloads require Operator permission.")}
-        </p>
-      )}
 
       {error && (
         <p role="alert" className="text-xs text-statusRed">
@@ -133,7 +119,6 @@ const LogsPage = () => {
                   <td className="p-3">
                     <button
                       onClick={() => download(log)}
-                      disabled={!downloadAccess.allowed}
                       className="text-themeBlue underline disabled:opacity-40"
                     >
                       {t("Download")}

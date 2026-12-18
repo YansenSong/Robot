@@ -1,12 +1,10 @@
 import React, { useContext, useEffect, useState } from "react";
-import { AuthContext } from "../app/App";
+import { RobotContext } from "../app/App";
 import { apiFetch } from "../shared/api/apiFetch";
 import { DashboardCard, EmptyState, SectionHeader } from "../shared/ui/Dashboard";
-import { useRoleAccess } from "../shared/auth/roleAccess";
 
 export default function InspectionPage() {
-  const { robotId } = useContext(AuthContext);
-  const writeAccess = useRoleAccess("Operator");
+  const { robotId } = useContext(RobotContext);
   const [results, setResults] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [error, setError] = useState("");
@@ -92,7 +90,7 @@ export default function InspectionPage() {
           </div>
           <div className="flex items-center gap-2">
             {item.map_id && item.map_version_id && <a href="/" className="rounded border border-borderSubtle px-2 py-1 text-xs">运行地图</a>}
-            {item.state === "OPEN" && writeAccess.allowed && <button type="button" onClick={() => acknowledge(item)} className="rounded border border-borderSubtle px-2 py-1">确认告警</button>}
+            {item.state === "OPEN" && <button type="button" onClick={() => acknowledge(item)} className="rounded border border-borderSubtle px-2 py-1">确认告警</button>}
           </div>
         </li>)}</ul>}
     </DashboardCard>

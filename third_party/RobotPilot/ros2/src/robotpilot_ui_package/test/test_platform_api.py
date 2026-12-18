@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from flask import Flask, Response
 
-from robotpilot_ui_package.auth import install_auth
+from robotpilot_ui_package.request_context import install_request_context
 from robotpilot_ui_package.platform_api import (
     PlatformStore,
     RobotBridge,
@@ -364,7 +364,7 @@ class PlatformApiTest(unittest.TestCase):
         self.bridge = FakeBridge()
         self.store = PlatformStore(str(Path(self.directory.name) / "platform.sqlite3"))
         register_platform_api(self.app, lambda: self.bridge, self.store, "robot-001")
-        install_auth(self.app, "open", str(Path(self.directory.name) / "auth.sqlite3"), "robot-001")
+        install_request_context(self.app, "robot-001")
         self.client = self.app.test_client()
         self.base = "/api/v1/robots/robot-001"
 
@@ -600,7 +600,7 @@ class PlatformApiTest(unittest.TestCase):
         self.assertIn("commit", response.json)
         self.assertIn("frontend_build", response.json)
         self.assertEqual(response.json["schema_versions"]["platform"], 8)
-        self.assertIsNone(response.json["schema_versions"]["auth"])
+        self.assertNotIn("auth", response.json["schema_versions"])
         self.assertNotIn("path", response.json)
 
     def test_battery_scenario_is_limited_to_simulation_profile(self):
@@ -800,117 +800,6 @@ class PlatformApiTest(unittest.TestCase):
         )
         self.assertEqual(filtered.json["total"], 1)
         self.assertEqual(self.client.get(self.base + "/faults?from=invalid").status_code, 400)
-
-    def test_local_auth_role_matrix_csrf_and_robot_scope(self):
-        app = Flask("local-platform-auth")
-        store = PlatformStore(str(Path(self.directory.name) / "local-platform.sqlite3"))
-        register_platform_api(app, lambda: self.bridge, store, "robot-001")
-        auth = install_auth(
-            app, "local", str(Path(self.directory.name) / "local-auth.sqlite3"), "robot-001"
-        )
-        for role in ("Viewer", "Operator", "Engineer", "Admin"):
-            auth.create_user(role.lower(), f"long-password-{role.lower()}", role, "robot-001")
-        client = app.test_client()
-        base = "/api/v1/robots/robot-001"
-        store.observe_fault("robot-001", "local-test", "test fault", 2)
-        fault_id = store.faults("robot-001")[0]["fault_id"]
-
-        def login(role):
-            response = client.post(
-                "/api/v1/auth/login",
-                json={"username": role.lower(), "password": f"long-password-{role.lower()}"},
-            )
-            self.assertEqual(response.status_code, 200)
-            return response.json["csrf_token"]
-
-        viewer_csrf = login("Viewer")
-        self.assertEqual(client.get(base + "/status").status_code, 200)
-        self.assertEqual(client.get(base + "/audit").status_code, 403)
-        self.assertEqual(client.get("/api/v1/robots/robot-002/status").status_code, 403)
-        self.assertEqual(
-            client.post(base + "/waypoints", json={"map_id": "simulation/map-a", "name": "A", "x": 0, "y": 0, "yaw": 0},
-                        headers={"X-CSRF-Token": viewer_csrf}).status_code,
-            403,
-        )
-        self.assertEqual(client.post(base + "/tasks", json={"mission_id": "patrol"}).status_code, 403)
-        self.assertEqual(
-            client.post(
-                base + "/schedules", json={"schedule": {"name": "Blocked", "mission_id": "patrol"}},
-                headers={"X-CSRF-Token": viewer_csrf, "Idempotency-Key": "viewer-schedule"},
-            ).status_code,
-            403,
-        )
-        self.assertEqual(client.put(base + "/config", json={}).status_code, 403)
-        self.assertEqual(
-            client.post(base + f"/faults/{fault_id}/ack", headers={"X-CSRF-Token": viewer_csrf}).status_code,
-            403,
-        )
-
-        operator_csrf = login("Operator")
-        self.assertEqual(client.get(base + "/audit").status_code, 403)
-        self.assertEqual(
-            client.post(base + "/waypoints", json={"map_id": "simulation/map-a", "name": "A", "x": 0, "y": 0, "yaw": 0},
-                        headers={"X-CSRF-Token": operator_csrf}).status_code,
-            403,
-        )
-        self.assertEqual(client.post(base + "/tasks", json={"mission_id": "patrol"}).status_code, 403)
-        self.assertEqual(
-            client.post(
-                base + "/tasks", json={"mission_id": "patrol"},
-                headers={"X-CSRF-Token": operator_csrf, "Idempotency-Key": "local-task"},
-            ).status_code,
-            202,
-        )
-        self.assertEqual(
-            client.post(
-                base + "/schedules",
-                json={"schedule": {"name": "Daily", "mission_id": "patrol"}},
-                headers={"X-CSRF-Token": operator_csrf, "Idempotency-Key": "operator-schedule"},
-            ).status_code,
-            202,
-        )
-        self.assertEqual(
-            client.put(base + "/config", json={}, headers={"X-CSRF-Token": operator_csrf}).status_code,
-            403,
-        )
-        self.assertEqual(
-            client.post(base + f"/faults/{fault_id}/ack", headers={"X-CSRF-Token": operator_csrf}).status_code,
-            200,
-        )
-        self.assertEqual(
-            client.post(base + f"/faults/{fault_id}/clear", headers={"X-CSRF-Token": operator_csrf}).status_code,
-            403,
-        )
-
-        engineer_csrf = login("Engineer")
-        waypoint_response = client.post(
-            base + "/waypoints",
-            json={"map_id": "simulation/map-a", "name": "A", "x": 0, "y": 0, "yaw": 0},
-            headers={"X-CSRF-Token": engineer_csrf},
-        )
-        self.assertEqual(waypoint_response.status_code, 201)
-        store.observe_fault("robot-001", "local-test", "recovered", 0)
-        self.assertEqual(
-            client.post(base + f"/faults/{fault_id}/clear", headers={"X-CSRF-Token": engineer_csrf}).status_code,
-            200,
-        )
-        self.assertEqual(
-            client.put(
-                base + "/config", json={"low_battery_threshold": 30},
-                headers={"X-CSRF-Token": engineer_csrf},
-            ).status_code,
-            412,
-        )
-        admin_csrf = login("Admin")
-        self.assertEqual(
-            client.put(
-                base + "/config", json={"low_battery_threshold": 25},
-                headers={"X-CSRF-Token": admin_csrf, "If-Match": '"1"'},
-            ).status_code,
-            201,
-        )
-        self.assertNotEqual(viewer_csrf, operator_csrf)
-        self.assertNotEqual(operator_csrf, engineer_csrf)
 
     def test_ros_diagnostic_level_bytes_are_normalized(self):
         bridge = SimpleNamespace(
@@ -1471,7 +1360,7 @@ class PlatformApiTest(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 202)
         self.assertEqual(response.json["schedule_id"], "schedule-new")
-        self.assertEqual(self.bridge.calls[-1][0]["created_by"], "local-open")
+        self.assertEqual(self.bridge.calls[-1][0]["created_by"], "local")
 
 
 if __name__ == "__main__":

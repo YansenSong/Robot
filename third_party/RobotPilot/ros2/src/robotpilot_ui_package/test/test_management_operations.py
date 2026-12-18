@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 from flask import Flask
 
-from robotpilot_ui_package.auth import install_auth
+from robotpilot_ui_package.request_context import install_request_context
 from robotpilot_ui_package.management_api import register_management_api
 from robotpilot_ui_package.management_operations import OperationJournal, validate_operation
 from robotpilot_ui_package.management_worker import ManagementWorker
@@ -150,18 +150,14 @@ class ManagementApiTest(unittest.TestCase):
         OperationTest.setUp(self)
         self.app = Flask(__name__)
         self.app.testing = True
-        self.auth = install_auth(self.app, "local", str(Path(self.temp.name) / "auth.sqlite3"), "robot-001")
-        self.auth.create_user("engineer", "long-test-password", "Engineer", "robot-001")
-        self.auth.create_user("viewer", "long-test-password", "Viewer", "robot-001")
-        register_management_api(self.app, lambda: None, "robot-001", self.auth, lambda: self.journal)
+        install_request_context(self.app, "robot-001")
+        register_management_api(self.app, lambda: None, "robot-001", lambda: self.journal)
         self.client = self.app.test_client()
-        response = self.client.post("/api/v1/auth/login", json={"username": "engineer", "password": "long-test-password"})
-        self.headers = {"X-CSRF-Token": response.json["csrf_token"], "Idempotency-Key": "operation-0001"}
+        self.headers = {"Idempotency-Key": "operation-0001"}
         self.base = "/api/v1/robots/robot-001"
 
-    def test_auth_csrf_scope_idempotency_and_sse_replay(self):
+    def test_robot_scope_idempotency_and_sse_replay(self):
         url = self.base + "/map-operations"
-        self.assertEqual(self.client.post(url, json=self.body).status_code, 403)
         response = self.client.post(url, json=self.body, headers=self.headers)
         self.assertEqual(response.status_code, 202)
         oid = response.json["operation_id"]
@@ -175,8 +171,6 @@ class ManagementApiTest(unittest.TestCase):
         self.assertIn('event: operation', chunk)
         self.assertIn('"status": "running"', chunk)
         response.close()
-        self.client.post("/api/v1/auth/login", json={"username": "viewer", "password": "long-test-password"})
-        self.assertEqual(self.client.post(url, json=self.body, headers=self.headers).status_code, 403)
 
     def test_invalid_body_and_reconciliation_contract(self):
         response = self.client.post(self.base + "/route-operations", json={"action": "clear", "parameters": {}}, headers=self.headers)

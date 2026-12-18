@@ -181,17 +181,6 @@ def generate_launch_description():
             )
         )
 
-    if os.environ.get("AUTH_MODE", "open").strip().lower() == "local":
-        actions.append(
-            Node(
-                package="robotpilot_ui_package",
-                executable="rosbridge_gateway",
-                name="rosbridge_gateway",
-                namespace="ui",
-                output="screen",
-            )
-        )
-
     # rosapi provides /rosapi/* services used by roslibjs helpers such as getTopics().
     try:
         get_package_share_directory("rosapi")

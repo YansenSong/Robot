@@ -7,9 +7,8 @@ import React, {
 } from "react";
 import { toast } from "react-toastify";
 
-import { AuthContext } from "../app/App";
+import { RobotContext } from "../app/App";
 import { useT, T } from "../shared/i18n/i18n";
-import { useRoleAccess } from "../shared/auth/roleAccess";
 import { apiFetch } from "../shared/api/apiFetch";
 import {
   backupLegacySchedules,
@@ -61,8 +60,7 @@ const newForm = () => ({
 
 const SchedulerPage = () => {
   const { t } = useT();
-  const { robotId } = useContext(AuthContext);
-  const access = useRoleAccess("Operator");
+  const { robotId } = useContext(RobotContext);
   const [schedules, setSchedules] = useState([]);
   const [missions, setMissions] = useState([]);
   const [savedRoutes, setSavedRoutes] = useState([]);
@@ -126,7 +124,7 @@ const SchedulerPage = () => {
   }, [robotId, schedules]);
 
   const mutate = async (callback) => {
-    if (!access.allowed || busy) return;
+    if (busy) return;
     setBusy(true);
     try {
       await callback();
@@ -276,7 +274,7 @@ const SchedulerPage = () => {
                   </div>
                   <button
                     type="button"
-                    disabled={!access.allowed || busy}
+                    disabled={busy}
                     onClick={() =>
                       mutate(() => deleteSchedule(robotId, schedule))
                     }
@@ -385,7 +383,7 @@ const SchedulerPage = () => {
           )}
           <button
             type="submit"
-            disabled={!access.allowed || busy || !savedRoutes.length}
+            disabled={busy || !savedRoutes.length}
             className="rounded-lg border border-themeBlue bg-themeBlue/10 px-4 py-2 text-sm font-semibold text-themeBlue transition-colors hover:bg-themeBlue hover:text-white disabled:opacity-40"
           >
             <T>{"Add"}</T>
@@ -404,9 +402,6 @@ const SchedulerPage = () => {
         <p className="mt-2 text-[11px] text-themeTextGray/70">
           <T>{"Robot time zone"}</T>: {timezone}
         </p>
-        {!access.allowed && (
-          <p className="mt-2 text-xs text-statusYellow">{t(access.reason)}</p>
-        )}
       </DashboardCard>
 
       {legacy.length > 0 && (
@@ -428,7 +423,7 @@ const SchedulerPage = () => {
           </p>
           <button
             type="button"
-            disabled={!access.allowed || busy || !importableLegacy.length}
+            disabled={busy || !importableLegacy.length}
             onClick={importLegacy}
             className="rounded-lg border border-themeBlue px-3 py-2 text-sm text-themeBlue disabled:opacity-40"
           >

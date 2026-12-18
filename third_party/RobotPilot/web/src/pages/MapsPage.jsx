@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useRef, useState } from "react";
 import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 
-import { AuthContext, useRos, useRosStatus } from "../app/App";
+import { RobotContext, useRos, useRosStatus } from "../app/App";
 import { apiFetch } from "../shared/api/apiFetch";
 import SavedMapRulesEditor from "../components/SavedMapRulesEditor";
 import { AppConfig } from "../shared/constants";
@@ -13,7 +13,6 @@ import {
   StatusBadge,
 } from "../shared/ui/Dashboard";
 import { useT } from "../shared/i18n/i18n";
-import { useRoleAccess } from "../shared/auth/roleAccess";
 
 // 传输时用下划线代替空格；UI 中显示为空格。
 const toWire = (s) =>
@@ -53,8 +52,7 @@ const matchesActiveMap = (active, selection) =>
  */
 const MapsPage = () => {
   const { t } = useT();
-  const { robotId } = useContext(AuthContext);
-  const mapAccess = useRoleAccess("Engineer");
+  const { robotId } = useContext(RobotContext);
   const ros = useRos();
   const rosStatus = useRosStatus();
   const connected = rosStatus === "connected";
@@ -189,10 +187,6 @@ const MapsPage = () => {
   };
 
   const sendCmd = (path, data, preserveNames = false) => {
-    if (!mapAccess.allowed) {
-      toast.warn(t(mapAccess.reason));
-      return false;
-    }
     if (!opRef.current) return false;
     const wired =
       data && !preserveNames
@@ -223,10 +217,6 @@ const MapsPage = () => {
   };
 
   const editMap = (group, map, source = "ui") => {
-    if (!mapAccess.allowed) {
-      toast.warn(t(mapAccess.reason));
-      return;
-    }
     setEditingMap({ group, map, source });
   };
 

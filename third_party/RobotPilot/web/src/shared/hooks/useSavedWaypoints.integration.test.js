@@ -10,7 +10,7 @@ let activeMapVersionId = "grid-a";
 
 vi.mock("../api/apiFetch", () => ({ apiFetch: vi.fn() }));
 
-import { AuthContext, RosContext, RosStatusContext } from "../../app/App";
+import { RobotContext, RosContext, RosStatusContext } from "../../app/App";
 import { apiFetch } from "../api/apiFetch";
 import useSavedWaypoints from "./useSavedWaypoints";
 
@@ -49,7 +49,7 @@ class FakeTopic {
 
 const wrapper = ({ children }) =>
   createElement(
-    AuthContext.Provider,
+    RobotContext.Provider,
     { value: { robotId: "robot-001" } },
     createElement(
       RosStatusContext.Provider,

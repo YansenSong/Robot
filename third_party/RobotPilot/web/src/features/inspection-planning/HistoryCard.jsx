@@ -1,10 +1,10 @@
 import React, { useContext, useEffect, useState } from "react";
-import { AuthContext } from "../../app/App";
+import { RobotContext } from "../../app/App";
 import { apiFetch } from "../../shared/api/apiFetch";
 import { DashboardCard } from "../../shared/ui/Dashboard";
 
 export default function HistoryCard({ onOpenMission }) {
-  const { robotId } = useContext(AuthContext);
+  const { robotId } = useContext(RobotContext);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [since, setSince] = useState("");

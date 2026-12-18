@@ -1,11 +1,9 @@
 // Use the current origin. Vite proxies /api in development, while Flask serves
 // the built UI and API from the same origin in deployment.
 const API_BASE = "";
-const credentials = "include";
-const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 const STATUS_CODES = {
-  401: "SESSION_EXPIRED",
+  401: "UNAUTHORIZED",
   403: "PERMISSION_DENIED",
   409: "CONFLICT",
   412: "PRECONDITION_FAILED",
@@ -48,9 +46,6 @@ const responseError = async (response) => {
       response.headers.get("X-Request-ID") ||
       "",
   });
-  if (response.status === 401 && typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("robotpilot:auth-required"));
-  }
   return error;
 };
 
@@ -66,7 +61,6 @@ const fetchChecked = async (url, options) => {
 };
 
 export async function apiFetch(path, options = {}) {
-  const method = (options.method || "GET").toUpperCase();
   const headers = new Headers(options.headers || {});
   if (!headers.has("X-Request-ID")) {
     const requestId =
@@ -75,17 +69,8 @@ export async function apiFetch(path, options = {}) {
       `robotpilot-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     headers.set("X-Request-ID", requestId);
   }
-  if (!SAFE_METHODS.has(method)) {
-    const response = await fetchChecked(`${API_BASE}/api/v1/auth/csrf`, {
-      credentials,
-      cache: "no-store",
-    });
-    const { csrf_token: csrfToken } = await response.json();
-    if (csrfToken) headers.set("X-CSRF-Token", csrfToken);
-  }
   return fetchChecked(`${API_BASE}${path}`, {
     ...options,
     headers,
-    credentials,
   });
 }

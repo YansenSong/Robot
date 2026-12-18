@@ -127,7 +127,7 @@ const AreaRulesEditor = () => {
       </p>
       {!canEdit && (
         <p className="text-xs text-statusYellow">
-          {permissionReason}；编辑地图规则需要 Engineer 权限。
+          {permissionReason || "当前操作完成后可继续编辑。"}
         </p>
       )}
       <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(340px,1fr)]">

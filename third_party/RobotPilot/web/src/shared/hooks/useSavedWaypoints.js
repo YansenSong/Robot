@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
-import { AuthContext, useRos, useRosStatus } from "../../app/App";
+import { RobotContext, useRos, useRosStatus } from "../../app/App";
 import { AppConfig } from "../constants";
 import { apiFetch } from "../api/apiFetch";
 
@@ -34,7 +34,7 @@ export const yawFromPose = (pose) => {
 export default function useSavedWaypoints() {
   const ros = useRos();
   const rosStatus = useRosStatus();
-  const { robotId } = useContext(AuthContext);
+  const { robotId } = useContext(RobotContext);
   const [mapIdentity, setMapIdentity] = useState(null);
   const [waypoints, setWaypoints] = useState([]);
   const [legacyWaypoints] = useState(loadWaypoints);

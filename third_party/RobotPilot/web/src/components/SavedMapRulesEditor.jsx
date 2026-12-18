@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { AuthContext } from "../app/App";
+import { RobotContext } from "../app/App";
 import { apiFetch } from "../shared/api/apiFetch";
 import { KeepoutZonesEditor } from "./KeepoutZones";
 
@@ -18,7 +18,7 @@ const LABELS = {
 };
 
 export default function SavedMapRulesEditor({ selection }) {
-  const { robotId } = useContext(AuthContext);
+  const { robotId } = useContext(RobotContext);
   const [map, setMap] = useState(null);
   const [viewport, setViewport] = useState(null);
   const [state, setState] = useState(null);

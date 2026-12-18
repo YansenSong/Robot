@@ -31,7 +31,6 @@ except ImportError:
     NavigationStatus = None
 
 from .data_paths import setting
-from .auth import COOKIE_NAME, require_role
 from .build_info import get_build_info
 from .log_maintenance import prune_expired_logs
 from .route_tasks import list_saved_routes, route_mission
@@ -1569,7 +1568,7 @@ class RobotBridge(Node):
         self.battery_config_pub.publish(String(data=json.dumps(payload, separators=(",", ":"))))
 
 
-def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None):
+def register_platform_api(app, bridge_provider, store, robot_id):
     prefix = "/api/v1/robots/<robot_id>"
     map_name_pattern = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
 
@@ -1800,7 +1799,7 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         body_hash = json_hash({"path": request.path, "command": command})
         try:
             row, is_new = store.reserve_command(
-                key, body_hash, g.identity["username"], robot_id, action,
+                key, body_hash, "local", robot_id, action,
                 origin_request_id=g.request_id,
             )
         except ValueError as exc:
@@ -1863,20 +1862,17 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
             abort(409, str(error))
 
     @app.get(prefix + "/maps/saved/<group_name>/<map_name>")
-    @require_role("Viewer")
     def platform_saved_map(robot_id, group_name, map_name):
         item = offline_map(group_name, map_name)
         return jsonify({key: value for key, value in item.items() if key != "image_png"})
 
     @app.get(prefix + "/maps/saved/<group_name>/<map_name>/image")
-    @require_role("Viewer")
     def platform_saved_map_image(robot_id, group_name, map_name):
         from io import BytesIO
         item = offline_map(group_name, map_name)
         return send_file(BytesIO(item["image_png"]), mimetype="image/png")
 
     @app.get(prefix + "/maps/saved/<group_name>/<map_name>/rules")
-    @require_role("Viewer")
     def platform_saved_map_rules(robot_id, group_name, map_name):
         from area_rules.rules import RuleStore
         item = offline_map(group_name, map_name)
@@ -1884,7 +1880,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
                         **RuleStore(rule_store_path()).state(item["map_key"])})
 
     @app.post(prefix + "/maps/saved/<group_name>/<map_name>/rules")
-    @require_role("Engineer")
     def platform_update_saved_map_rules(robot_id, group_name, map_name):
         from area_rules.rules import RuleStore
         item = offline_map(group_name, map_name)
@@ -1900,7 +1895,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify({"map_key": key, **result})
 
     @app.get(prefix + "/maps/saved/by-id/<map_id>/rules")
-    @require_role("Viewer")
     def platform_saved_map_rules_by_id(robot_id, map_id):
         from area_rules.rules import RuleStore
         if not re.fullmatch(r"[0-9a-f]{12}", map_id):
@@ -1932,7 +1926,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         abort(404, "No saved map matches the active map identity.")
 
     @app.get(prefix + "/maps/catalog")
-    @require_role("Viewer")
     def platform_map_catalog(robot_id):
         root = maps_root()
         if root is None or (not root.is_dir() and not root.parent.is_dir()):
@@ -1973,7 +1966,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify({"robot_id": robot_id, "maps": entries, "project_maps": project_entries})
 
     @app.get(prefix + "/maps/catalog/<group_name>/<map_name>")
-    @require_role("Viewer")
     def platform_map_metadata(robot_id, group_name, map_name):
         manifest, checksum = map_asset_manifest(group_name, map_name)
         metadata = store.map_metadata(robot_id, group_name, map_name)
@@ -1993,7 +1985,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         })
 
     @app.patch(prefix + "/maps/catalog/<group_name>/<map_name>")
-    @require_role("Engineer")
     def platform_update_map_metadata(robot_id, group_name, map_name):
         map_asset_manifest(group_name, map_name)
         try:
@@ -2008,20 +1999,18 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         values = map_metadata_payload(request.get_json(silent=True), current)
         try:
             saved = store.save_map_metadata(
-                robot_id, group_name, map_name, values, g.identity["username"], expected_revision
+                robot_id, group_name, map_name, values, "local", expected_revision
             )
         except ValueError:
             abort(412, "Map metadata revision changed; reload before editing.")
         return jsonify(saved)
 
     @app.get(prefix + "/maps/catalog/<group_name>/<map_name>/versions")
-    @require_role("Viewer")
     def platform_map_versions(robot_id, group_name, map_name):
         map_asset_manifest(group_name, map_name)
         return jsonify({"versions": store.map_versions(robot_id, group_name, map_name)})
 
     @app.post(prefix + "/maps/catalog/<group_name>/<map_name>/versions")
-    @require_role("Engineer")
     def platform_create_map_version(robot_id, group_name, map_name):
         manifest, checksum = map_asset_manifest(group_name, map_name)
         existing = next((item for item in store.map_versions(robot_id, group_name, map_name)
@@ -2031,12 +2020,11 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         metadata = store.map_metadata(robot_id, group_name, map_name) or {}
         version = store.record_map_version(
             robot_id, group_name, map_name, f"sha256:{checksum}", checksum,
-            manifest, metadata, g.identity["username"],
+            manifest, metadata, "local",
         )
         return jsonify({"version": version, "created": True}), 201
 
     @app.get(prefix + "/status")
-    @require_role("Viewer")
     def platform_status(robot_id):
         snapshot = bridge_or_503().snapshot()
         mission = snapshot["mission"] or {}
@@ -2104,7 +2092,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         })
 
     @app.get(prefix + "/inspection/capabilities")
-    @require_role("Viewer")
     def s1_inspection_capabilities(robot_id):
         snapshot = bridge_or_503().snapshot()
         if not snapshot.get("mission_online"):
@@ -2116,7 +2103,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify(provider)
 
     @app.post(prefix + "/battery/scenario")
-    @require_role("Engineer")
     def platform_battery_scenario(robot_id):
         # This endpoint is intentionally unavailable outside the explicit local
         # simulation profile. The battery node also ignores commands unless its
@@ -2138,7 +2124,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify({"status": "accepted", "scenario": scenario, "simulated": True}), 202
 
     @app.get(prefix + "/health")
-    @require_role("Viewer")
     def platform_health(robot_id):
         snapshot = bridge_or_503().snapshot()
         readiness = autonomy_readiness(snapshot)
@@ -2185,7 +2170,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         })
 
     @app.get(prefix + "/build")
-    @require_role("Viewer")
     def platform_build_info(robot_id):
         share_directory = None
         if get_package_share_directory is not None:
@@ -2200,15 +2184,12 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
             **get_build_info(share_directory),
             "schema_versions": {
                 "platform": store.schema_version,
-                "auth": getattr(auth_store, "schema_version", None),
             },
         })
 
     @app.get(prefix + "/events")
-    @require_role("Viewer")
     def platform_events(robot_id):
         bridge = bridge_or_503()
-        session_token = request.cookies.get(COOKIE_NAME)
         try:
             last_event_id = max(0, int(request.headers.get("Last-Event-ID", "0")))
         except ValueError:
@@ -2221,8 +2202,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
                 if latest_id:
                     cursor = latest_id - 1
             for _ in range(150):
-                if auth_store is not None and auth_store.session(session_token) is None:
-                    break
                 for event in store.events_after(robot_id, cursor):
                     cursor = event["id"]
                     yield (f"id: {cursor}\nevent: {event['event_type']}\n"
@@ -2265,7 +2244,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return response
 
     @app.get(prefix + "/events/history")
-    @require_role("Viewer")
     def platform_event_history(robot_id):
         try:
             limit = int(request.args.get("limit", "50"))
@@ -2300,17 +2278,14 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify({"events": events, "next_before": events[-1]["cursor"] if len(events) == limit else None})
 
     @app.get(prefix + "/missions")
-    @require_role("Viewer")
     def platform_missions(robot_id):
         return jsonify({"missions": mission_snapshot().get("missions", [])})
 
     @app.get(prefix + "/routes")
-    @require_role("Viewer")
     def platform_saved_routes(robot_id):
         return jsonify({"routes": list_saved_routes()})
 
     @app.post(prefix + "/routes/<map_id>/<route_name>/mission")
-    @require_role("Operator")
     def platform_route_mission(robot_id, map_id, route_name):
         try:
             mission = route_mission(map_id, route_name)
@@ -2333,7 +2308,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify(payload), status
 
     @app.get(prefix + "/missions/<mission_id>")
-    @require_role("Viewer")
     def platform_mission(robot_id, mission_id):
         mission = next((item for item in mission_snapshot().get("missions", []) if item.get("id") == mission_id), None)
         if not mission:
@@ -2341,7 +2315,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify(mission)
 
     @app.get(prefix + "/waypoints")
-    @require_role("Viewer")
     def platform_waypoints(robot_id):
         map_id = request.args.get("map_id", "").strip()
         if not map_id or len(map_id) > 128:
@@ -2349,7 +2322,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify({"robot_id": robot_id, "map_id": map_id, "waypoints": store.waypoints(robot_id, map_id)})
 
     @app.post(prefix + "/waypoints")
-    @require_role("Engineer")
     def platform_create_waypoint(robot_id):
         payload = waypoint_payload(request.get_json(silent=True))
         identity = ensure_current_map(robot_id, payload["map_id"])
@@ -2363,7 +2335,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify(waypoint), 201
 
     @app.get(prefix + "/waypoints/<waypoint_id>")
-    @require_role("Viewer")
     def platform_get_waypoint(robot_id, waypoint_id):
         waypoint = store.waypoint(robot_id, waypoint_id)
         if not waypoint:
@@ -2371,7 +2342,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify(waypoint)
 
     @app.patch(prefix + "/waypoints/<waypoint_id>")
-    @require_role("Engineer")
     def platform_update_waypoint(robot_id, waypoint_id):
         current = store.waypoint(robot_id, waypoint_id)
         if not current:
@@ -2397,7 +2367,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify(updated)
 
     @app.delete(prefix + "/waypoints/<waypoint_id>")
-    @require_role("Engineer")
     def platform_delete_waypoint(robot_id, waypoint_id):
         current = store.waypoint(robot_id, waypoint_id)
         if not current:
@@ -2421,7 +2390,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return "", 204
 
     @app.post(prefix + "/missions")
-    @require_role("Operator")
     def platform_save_mission(robot_id):
         mission = request.get_json(silent=True)
         if not isinstance(mission, dict) or not mission.get("id"):
@@ -2429,7 +2397,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return dispatch(robot_id, "mission.save", {"command": "save", "mission": mission})
 
     @app.put(prefix + "/missions/<mission_id>")
-    @require_role("Operator")
     def platform_update_mission(robot_id, mission_id):
         mission = request.get_json(silent=True)
         if not isinstance(mission, dict) or mission.get("id") != mission_id:
@@ -2437,12 +2404,10 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return dispatch(robot_id, "mission.save", {"command": "save", "mission": mission})
 
     @app.delete(prefix + "/missions/<mission_id>")
-    @require_role("Operator")
     def platform_delete_mission(robot_id, mission_id):
         return dispatch(robot_id, "mission.delete", {"command": "delete", "mission_id": mission_id})
 
     @app.post(prefix + "/tasks")
-    @require_role("Operator")
     def platform_start_task(robot_id):
         payload = request.get_json(silent=True) or {}
         mission_id = payload.get("mission_id")
@@ -2451,13 +2416,11 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return dispatch(robot_id, "task.start", {"command": "start", "mission_id": mission_id})
 
     @app.get(prefix + "/tasks")
-    @require_role("Viewer")
     def platform_tasks(robot_id):
         state = mission_snapshot()
         return jsonify({"current": state.get("run"), "history": state.get("history", [])})
 
     @app.get(prefix + "/tasks/<task_id>")
-    @require_role("Viewer")
     def platform_task(robot_id, task_id):
         state = mission_snapshot()
         tasks = [state.get("run")] + state.get("history", [])
@@ -2467,7 +2430,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify(task)
 
     @app.post(prefix + "/tasks/<task_id>/commands")
-    @require_role("Operator")
     def platform_task_command(robot_id, task_id):
         payload = request.get_json(silent=True) or {}
         action = payload.get("action")
@@ -2476,13 +2438,11 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return dispatch(robot_id, "task." + action, {"command": action, "task_id": task_id})
 
     @app.get(prefix + "/schedules")
-    @require_role("Viewer")
     def platform_schedules(robot_id):
         state = mission_snapshot()
         return jsonify({"schedules": state.get("schedules", [])})
 
     @app.get(prefix + "/schedules/<schedule_id>/runs")
-    @require_role("Viewer")
     def platform_schedule_runs(robot_id, schedule_id):
         state = mission_snapshot()
         schedules = state.get("schedules", [])
@@ -2495,7 +2455,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify({"schedule_id": schedule_id, "runs": runs})
 
     @app.post(prefix + "/schedules")
-    @require_role("Operator")
     def platform_create_schedule(robot_id):
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
@@ -2505,12 +2464,11 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
             abort(400, "schedule object is required.")
         command = {
             "command": "schedule.save", "schedule": schedule,
-            "created_by": g.identity.get("username", "operator"),
+            "created_by": "local",
         }
         return dispatch(robot_id, "schedule.create", command)
 
     @app.patch(prefix + "/schedules/<schedule_id>")
-    @require_role("Operator")
     def platform_update_schedule(robot_id, schedule_id):
         state = mission_snapshot()
         current = next(
@@ -2536,12 +2494,11 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         command = {
             "command": "schedule.save", "schedule_id": schedule_id,
             "expected_revision": revision, "schedule": schedule,
-            "created_by": g.identity.get("username", "operator"),
+            "created_by": "local",
         }
         return dispatch(robot_id, "schedule.update", command)
 
     @app.delete(prefix + "/schedules/<schedule_id>")
-    @require_role("Operator")
     def platform_delete_schedule(robot_id, schedule_id):
         state = mission_snapshot()
         current = next(
@@ -2563,7 +2520,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return dispatch(robot_id, "schedule.delete", command)
 
     @app.get(prefix + "/commands/<command_id>")
-    @require_role("Viewer")
     def platform_command(robot_id, command_id):
         row = store.command(command_id, robot_id)
         if not row:
@@ -2596,7 +2552,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify(result)
 
     @app.get(prefix + "/audit")
-    @require_role("Engineer")
     def platform_audit(robot_id):
         try:
             limit = max(1, min(int(request.args.get("limit", "100")), 200))
@@ -2615,7 +2570,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify({"entries": rows, "next_before": rows[-1]["id"] if len(rows) == limit else None})
 
     @app.get(prefix + "/faults")
-    @require_role("Viewer")
     def platform_faults(robot_id):
         active = request.args.get("active") == "true"
         try:
@@ -2662,7 +2616,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         })
 
     @app.get(prefix + "/faults/<fault_id>")
-    @require_role("Viewer")
     def platform_fault(robot_id, fault_id):
         fault = store.fault(robot_id, fault_id)
         if not fault:
@@ -2670,15 +2623,13 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify(fault)
 
     @app.post(prefix + "/faults/<fault_id>/ack")
-    @require_role("Operator")
     def platform_ack_fault(robot_id, fault_id):
         if not store.fault(robot_id, fault_id):
             abort(404, "Fault not found.")
-        store.ack_fault(robot_id, fault_id, g.identity["username"])
+        store.ack_fault(robot_id, fault_id, "local")
         return jsonify(store.fault(robot_id, fault_id))
 
     @app.post(prefix + "/faults/<fault_id>/clear")
-    @require_role("Engineer")
     def platform_clear_fault(robot_id, fault_id):
         fault = store.fault(robot_id, fault_id)
         if not fault:
@@ -2691,17 +2642,14 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify(store.fault(robot_id, fault_id))
 
     @app.get(prefix + "/config")
-    @require_role("Viewer")
     def platform_config(robot_id):
         return jsonify({"scope": "platform", **store.config()})
 
     @app.get(prefix + "/config/versions")
-    @require_role("Viewer")
     def platform_config_versions(robot_id):
         return jsonify({"versions": store.config_versions()})
 
     @app.put(prefix + "/config")
-    @require_role("Engineer")
     def platform_create_config(robot_id):
         bridge = bridge_or_503()
         payload = request.get_json(silent=True)
@@ -2715,7 +2663,7 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         except ValueError:
             abort(412, "Config version changed; reload before saving.")
         try:
-            version = store.create_config(payload, g.identity["username"], expected_version)
+            version = store.create_config(payload, "local", expected_version)
         except ValueError:
             abort(412, "Config version changed; reload before saving.")
         config = store.config(version)
@@ -2723,7 +2671,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify({"scope": "platform", "runtime_delivery": "published", **config}), 201
 
     @app.post(prefix + "/config/versions/<int:version>/activate")
-    @require_role("Engineer")
     def platform_activate_config(robot_id, version):
         bridge = bridge_or_503()
         if not store.activate_config(version):
@@ -2838,7 +2785,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return path
 
     @app.get(prefix + "/logs")
-    @require_role("Viewer")
     def platform_logs(robot_id):
         prune_logs_if_due()
         module = request.args.get("module", "")[:100]
@@ -2934,7 +2880,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         })
 
     @app.get(prefix + "/logs/<log_id>/download")
-    @require_role("Operator")
     def platform_download_log(robot_id, log_id):
         path = log_path(log_id)
         stat = path.stat()
@@ -2947,7 +2892,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return send_file(path, as_attachment=True, download_name=download_name)
 
     @app.get(prefix + "/assets")
-    @require_role("Viewer")
     def s1_assets(robot_id):
         map_id = request.args.get("map_id")
         with store.connect() as db:
@@ -2965,7 +2909,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify({"assets": assets})
 
     @app.post(prefix + "/assets")
-    @require_role("Engineer")
     def s1_create_asset(robot_id):
         body = request.get_json(silent=True)
         if not isinstance(body, dict) or not isinstance(body.get("name"), str) or not 1 <= len(body["name"].strip()) <= 100:
@@ -2991,7 +2934,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify({"asset_id": asset_id, "map_id": body["map_id"], "map_version_id": identity.get("map_version_id"), "revision": 1}), 201
 
     @app.patch(prefix + "/assets/<asset_id>")
-    @require_role("Engineer")
     def s1_update_asset(robot_id, asset_id):
         body = request.get_json(silent=True)
         if not isinstance(body, dict) or set(body) - {"name", "metadata", "map_id", "active"}:
@@ -3029,7 +2971,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
                         "revision": revision + 1})
 
     @app.get(prefix + "/assets/<asset_id>/waypoints")
-    @require_role("Viewer")
     def s1_asset_waypoints(robot_id, asset_id):
         with store.connect() as db:
             asset = db.execute("SELECT asset_id FROM assets WHERE robot_id=? AND asset_id=?", (robot_id, asset_id)).fetchone()
@@ -3041,7 +2982,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify({"waypoints": [dict(row) for row in rows]})
 
     @app.put(prefix + "/assets/<asset_id>/waypoints/<waypoint_id>")
-    @require_role("Engineer")
     def s1_link_asset_waypoint(robot_id, asset_id, waypoint_id):
         with store.connect() as db:
             asset = db.execute("SELECT map_id,map_version_id FROM assets WHERE robot_id=? AND asset_id=?", (robot_id, asset_id)).fetchone()
@@ -3051,11 +2991,10 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
             if (asset["map_id"], asset["map_version_id"]) != (waypoint["map_id"], waypoint["map_version_id"]):
                 abort(409, "Asset and waypoint map versions must match")
             db.execute("INSERT OR IGNORE INTO asset_waypoints(robot_id,asset_id,waypoint_id,created_at,created_by) VALUES (?,?,?,?,?)",
-                       (robot_id, asset_id, waypoint_id, utc_now(), g.identity["username"]))
+                       (robot_id, asset_id, waypoint_id, utc_now(), "local"))
         return jsonify({"asset_id": asset_id, "waypoint_id": waypoint_id, "linked": True}), 201
 
     @app.delete(prefix + "/assets/<asset_id>/waypoints/<waypoint_id>")
-    @require_role("Engineer")
     def s1_unlink_asset_waypoint(robot_id, asset_id, waypoint_id):
         with store.connect() as db:
             changed = db.execute(
@@ -3067,7 +3006,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return "", 204
 
     @app.get(prefix + "/inspection/results")
-    @require_role("Viewer")
     def s1_results(robot_id):
         try:
             limit = int(request.args.get("limit", "50"))
@@ -3105,7 +3043,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
                         "next_offset": offset + len(rows) if len(rows) == limit else None})
 
     @app.get(prefix + "/inspection/results/<result_id>")
-    @require_role("Viewer")
     def s1_result_detail(robot_id, result_id):
         with store.connect() as db:
             row = db.execute("SELECT * FROM inspection_results WHERE robot_id=? AND inspection_result_id=?", (robot_id, result_id)).fetchone()
@@ -3118,7 +3055,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
                         "evidence": [dict(item) for item in evidence]})
 
     @app.get(prefix + "/inspection/tasks")
-    @require_role("Viewer")
     def s1_inspection_tasks(robot_id):
         """Search recent inspection runs from the MissionManager authority."""
         try:
@@ -3210,7 +3146,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
                         "history_window_limited": len(mission_state.get("history") or []) >= 10})
 
     @app.get(prefix + "/inspection/evidence/<evidence_id>")
-    @require_role("Viewer")
     def s1_evidence_metadata(robot_id, evidence_id):
         with store.connect() as db:
             row = db.execute("""SELECT evidence_id,inspection_result_id,media_type,checksum,
@@ -3222,7 +3157,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
                         "media_url": None})
 
     @app.get(prefix + "/waypoints/<waypoint_id>/action-plan")
-    @require_role("Viewer")
     def s1_action_plan(robot_id, waypoint_id):
         with store.connect() as db:
             row = db.execute("SELECT * FROM waypoint_action_plans WHERE robot_id=? AND waypoint_id=?", (robot_id, waypoint_id)).fetchone()
@@ -3232,7 +3166,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
                         "actions": json.loads(row["actions_json"]), "executable": False})
 
     @app.put(prefix + "/waypoints/<waypoint_id>/action-plan")
-    @require_role("Engineer")
     def s1_save_action_plan(robot_id, waypoint_id):
         waypoint = store.waypoint(robot_id, waypoint_id)
         if not waypoint:
@@ -3276,7 +3209,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
                         "actions": actions, "executable": False})
 
     @app.post(prefix + "/inspection/tasks")
-    @require_role("Operator")
     def s1_create_inspection_task(robot_id):
         body = request.get_json(silent=True)
         if not isinstance(body, dict) or set(body) - {"name", "waypoint_ids", "points", "compile_only", "mission_id"}:
@@ -3465,7 +3397,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         }), start_status
 
     @app.get(prefix + "/inspection/alerts")
-    @require_role("Viewer")
     def s1_alerts(robot_id):
         map_id = request.args.get("map_id", "").strip()
         map_version_id = request.args.get("map_version_id", "").strip()
@@ -3496,7 +3427,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
                         "next_offset": offset + limit if len(rows) > limit else None})
 
     @app.get(prefix + "/inspection/alerts/<alert_id>")
-    @require_role("Viewer")
     def s1_alert_detail(robot_id, alert_id):
         with store.connect() as db:
             row = db.execute("""SELECT a.*,r.details_json AS result_details_json
@@ -3513,7 +3443,6 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
         return jsonify({"alert": alert, "evidence": [dict(item) for item in evidence]})
 
     @app.patch(prefix + "/inspection/alerts/<alert_id>")
-    @require_role("Operator")
     def s1_update_alert(robot_id, alert_id):
         body = request.get_json(silent=True)
         if not isinstance(body, dict) or body.get("state") not in ("ACKNOWLEDGED", "IN_REVIEW", "RESOLVED", "CLOSED"):
@@ -3535,12 +3464,12 @@ def register_platform_api(app, bridge_provider, store, robot_id, auth_store=None
                 abort(409, "Invalid inspection alert state transition")
             changed = db.execute(
                 "UPDATE inspection_alerts SET state=?,note=?,updated_by=?,revision=revision+1 WHERE robot_id=? AND alert_id=? AND revision=?",
-                (body["state"], note, g.identity["username"], robot_id, alert_id, revision),
+                (body["state"], note, "local", robot_id, alert_id, revision),
             ).rowcount
             if changed:
                 store._append_event(db, robot_id, "inspection_alert_updated", {
                     "alert_id": alert_id, "from_state": current["state"], "state": body["state"],
-                    "note": note, "actor": g.identity["username"],
+                    "note": note, "actor": "local",
                 })
         if not changed:
             abort(412, "Alert revision changed or alert does not exist")

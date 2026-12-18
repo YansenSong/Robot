@@ -14,7 +14,6 @@ describe("apiFetch error contract", () => {
   it("uses the idempotency key as the request correlation id", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(jsonResponse({ csrf_token: null }))
       .mockResolvedValueOnce(jsonResponse({ ok: true }));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -24,13 +23,13 @@ describe("apiFetch error contract", () => {
       body: "{}",
     });
 
-    expect(fetchMock.mock.calls[1][1].headers.get("X-Request-ID")).toBe(
+    expect(fetchMock.mock.calls[0][1].headers.get("X-Request-ID")).toBe(
       "request-123456",
     );
   });
 
   it.each([
-    [401, "SESSION_EXPIRED"],
+    [401, "UNAUTHORIZED"],
     [403, "PERMISSION_DENIED"],
     [409, "CONFLICT"],
     [412, "PRECONDITION_FAILED"],
@@ -60,10 +59,9 @@ describe("apiFetch error contract", () => {
     });
   });
 
-  it("fetches CSRF before writes and reports stale version conflicts", async () => {
+  it("writes directly and reports stale version conflicts", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(jsonResponse({ csrf_token: "csrf-123" }))
       .mockResolvedValueOnce(
         jsonResponse({ message: "Reload the latest version." }, 412),
       );
@@ -75,10 +73,7 @@ describe("apiFetch error contract", () => {
         body: JSON.stringify({ low_battery_threshold: 20 }),
       }),
     ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
-    expect(fetchMock.mock.calls[1][1].headers.get("X-CSRF-Token")).toBe(
-      "csrf-123",
-    );
-    expect(fetchMock.mock.calls[1][1].credentials).toBe("include");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("turns network failures into a stable API error", async () => {

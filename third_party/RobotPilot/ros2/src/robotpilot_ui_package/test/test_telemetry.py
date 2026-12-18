@@ -79,11 +79,9 @@ class SocketTest(unittest.IsolatedAsyncioTestCase):
         self.released = []
         self.hub = Obj(acquire=self.acquired.append, release=self.released.append,
                        snapshot=lambda stream: (1, "timestamp", cloud()))
-        self.auth = Obj(identity={"username": "user", "role": "Viewer", "robot_id": "robot-001"})
-        self.auth.session = lambda token: self.auth.identity if token == "good-token" else None
         self.clients = set()
         self.server = await websockets.serve(
-            lambda ws: serve_telemetry(ws, self.hub, "robot-001", "local", self.auth,
+            lambda ws: serve_telemetry(ws, self.hub, "robot-001",
                                       {"https://company.test"}, self.clients), "127.0.0.1", 0)
         self.port = self.server.sockets[0].getsockname()[1]
         self.url = f"ws://127.0.0.1:{self.port}/api/v1/robots/robot-001/telemetry/ws"
@@ -92,12 +90,8 @@ class SocketTest(unittest.IsolatedAsyncioTestCase):
         self.server.close()
         await self.server.wait_closed()
 
-    async def test_authorization_origin_robot_and_subscription(self):
-        async with connect(self.url, origin="https://company.test", proxy=None) as ws:
-            with self.assertRaises(websockets.ConnectionClosed) as caught:
-                await ws.recv()
-            self.assertEqual(caught.exception.rcvd.code, 4401)
-        async with connect(self.url, origin="https://evil.test", additional_headers={"Cookie": "robotpilot_session=good-token"}, proxy=None) as ws:
+    async def test_origin_robot_and_subscription(self):
+        async with connect(self.url, origin="https://evil.test", proxy=None) as ws:
             with self.assertRaises(websockets.ConnectionClosed) as caught:
                 await ws.recv()
             self.assertEqual(caught.exception.rcvd.code, 4403)
@@ -105,7 +99,7 @@ class SocketTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(websockets.ConnectionClosed) as caught:
                 await ws.recv()
             self.assertEqual(caught.exception.rcvd.code, 4404)
-        async with connect(self.url, origin="https://company.test", additional_headers={"Cookie": "robotpilot_session=good-token"}, proxy=None) as ws:
+        async with connect(self.url, origin="https://company.test", proxy=None) as ws:
             await ws.send(json.dumps({"type": "subscribe", "stream": "pointcloud", "encoding": "json"}))
             messages = [json.loads(await asyncio.wait_for(ws.recv(), 2)) for _ in range(2)]
             self.assertEqual({m["type"] for m in messages}, {"telemetry", "subscribed"})

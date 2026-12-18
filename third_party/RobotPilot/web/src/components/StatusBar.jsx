@@ -1,6 +1,6 @@
 import React, { useCallback, useContext } from "react";
 
-import { AuthContext, useRosStatus } from "../app/App";
+import { RobotContext, useRosStatus } from "../app/App";
 import { addEvent } from "../shared/events/eventLog";
 import { useT } from "../shared/i18n/i18n";
 import { INSPECTION_PROFILE } from "../shared/robot/robotContract";
@@ -35,7 +35,7 @@ const batteryColor = (pct, stale) =>
 /** Shared status bar with robot-confirmed software stop state. */
 const StatusBar = () => {
   const rosStatus = useRosStatus();
-  const { robotMode } = useContext(AuthContext);
+  const { robotMode } = useContext(RobotContext);
   const { t } = useT();
   const batteryTelemetry = useBatteryState();
   const softwareStop = useSoftwareStop();

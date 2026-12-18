@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useState } from "react";
-import { AuthContext } from "../app/App";
+import { RobotContext } from "../app/App";
 import { apiFetch } from "../shared/api/apiFetch";
 import {
   DashboardCard,
@@ -7,12 +7,10 @@ import {
   SectionHeader,
 } from "../shared/ui/Dashboard";
 import useRobotStatus from "../shared/hooks/useRobotStatus";
-import { useRoleAccess } from "../shared/auth/roleAccess";
 
 export default function AssetsPage() {
-  const { robotId } = useContext(AuthContext);
+  const { robotId } = useContext(RobotContext);
   const status = useRobotStatus();
-  const writeAccess = useRoleAccess("Engineer");
   const mapId = status.snapshot?.current_map?.map_id || "";
   const [assets, setAssets] = useState([]);
   const [waypoints, setWaypoints] = useState([]);
@@ -157,8 +155,7 @@ export default function AssetsPage() {
             </select>
           </label>
           <button
-            disabled={busy || !mapId || !writeAccess.allowed}
-            title={!writeAccess.allowed ? writeAccess.reason : undefined}
+            disabled={busy || !mapId}
             className="workspace-action workspace-action--primary"
           >
             {busy ? "创建中…" : "创建资产"}
@@ -203,7 +200,6 @@ export default function AssetsPage() {
                           {waypoint?.name || waypointId}
                           <button
                             type="button"
-                            disabled={!writeAccess.allowed}
                             aria-label={`解除 ${asset.name} 与 ${
                               waypoint?.name || waypointId
                             } 的关联`}
@@ -218,7 +214,6 @@ export default function AssetsPage() {
                     <select
                       aria-label={`关联 ${asset.name} 到巡检点`}
                       value=""
-                      disabled={!writeAccess.allowed}
                       onChange={(event) =>
                         event.target.value &&
                         link(asset.asset_id, event.target.value)
@@ -243,8 +238,6 @@ export default function AssetsPage() {
                 </div>
                 <button
                   type="button"
-                  disabled={!writeAccess.allowed}
-                  title={!writeAccess.allowed ? writeAccess.reason : undefined}
                   onClick={() =>
                     setActive(asset, asset.metadata?.active === false)
                   }

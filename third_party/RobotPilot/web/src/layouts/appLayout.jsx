@@ -6,7 +6,6 @@ import NotificationsWatcher from "../components/NotificationsWatcher";
 import EventRecorder from "../components/EventRecorder";
 import MissionClient from "../components/MissionClient";
 import StatusBar from "../components/StatusBar";
-import AuthModeBanner from "../components/AuthModeBanner";
 import ReplayModeBanner from "../components/ReplayModeBanner";
 import HelpWidget from "../components/HelpWidget";
 import { useT } from "../shared/i18n/i18n";
@@ -53,7 +52,6 @@ const AppLayout = () => {
         }`}
       >
         <ReplayModeBanner />
-        <AuthModeBanner />
         <Outlet />
       </main>
 

@@ -1,21 +1,12 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
-import { AuthContext, useRos, useRosStatus } from "../../app/App";
-import { hasRole } from "../auth/roleAccess";
+import { RobotContext, useRos, useRosStatus } from "../../app/App";
 import { AppConfig } from "../constants";
 import { sendStoredMissionCommand } from "../missions/taskApi";
 import useMissionRun from "./useMissionRun";
 
 const STATE_STALE_MS = 3000;
 const ACK_TIMEOUT_MS = 3000;
-
-export const softwareStopCapabilities = (mode, identity) => {
-  const operator = hasRole(mode, identity, "Operator");
-  return {
-    requestStop: operator,
-    releaseStop: operator,
-  };
-};
 
 export const canStartMission = ({ robotState, stateFresh, requestState }) =>
   Boolean(
@@ -75,7 +66,7 @@ export const softwareStopNeeded = (run, motion, now = Date.now()) =>
 const useSoftwareStop = () => {
   const ros = useRos();
   const rosStatus = useRosStatus();
-  const { mode, identity, robotId = "robot-001" } = useContext(AuthContext);
+  const { robotId = "robot-001" } = useContext(RobotContext);
   const missionRun = useMissionRun();
   const [robotState, setRobotState] = useState(null);
   const [motion, setMotion] = useState(null);
@@ -87,16 +78,13 @@ const useSoftwareStop = () => {
   const resumeTaskAfterReleaseRef = useRef(null);
   const previousMissionReasonRef = useRef(missionRun?.reason || "");
   const acknowledgementTimerRef = useRef(null);
-  const capabilities = softwareStopCapabilities(mode, identity);
-  const stopUnavailableReason = !capabilities.requestStop
-    ? "Operator permission required"
-    : rosStatus !== "connected" ? "ROS bridge offline"
+  const stopUnavailableReason = rosStatus !== "connected" ? "ROS bridge offline"
     : robotState?.active ? "Software stop already active"
     : requestState?.status === "pending" ? "Software stop request pending"
     : !softwareStopNeeded(missionRun, motion) ? "No active task and robot is stationary"
     : "";
   const canRequestStop = !stopUnavailableReason;
-  const canReleaseStop = capabilities.releaseStop;
+  const canReleaseStop = rosStatus === "connected";
   const stateFresh = isSoftwareStopStateFresh(robotState);
   const canResumePausedTask = Boolean(
     missionRun?.status === "paused" && missionRun?.taskId,

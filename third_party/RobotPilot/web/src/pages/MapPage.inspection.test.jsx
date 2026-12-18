@@ -20,13 +20,12 @@ const state = vi.hoisted(() => ({
 vi.mock("../app/App", async () => {
   const ReactModule = await import("react");
   return {
-    AuthContext: ReactModule.createContext({ robotId: "robot-001", robotMode: "simulation" }),
+    RobotContext: ReactModule.createContext({ robotId: "robot-001", robotMode: "simulation" }),
     useRos: () => null,
     useRosStatus: () => "connected",
     useRuntimeConfig: () => ({ config: {} }),
   };
 });
-vi.mock("../shared/auth/roleAccess", () => ({ useRoleAccess: () => ({ allowed: true }) }));
 vi.mock("../shared/robot/robotContract", () => ({ INSPECTION_PROFILE: true }));
 vi.mock("../shared/i18n/i18n", () => ({
   useT: () => ({ t: (value) => value }), T: ({ children }) => children,

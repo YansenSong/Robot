@@ -9,13 +9,14 @@ import struct
 import threading
 import time
 from datetime import datetime, timezone
-from http.cookies import SimpleCookie
 
 import websockets
 
-from .auth import COOKIE_NAME
 from .data_paths import setting
-from .rosbridge_gateway import allowed_origin
+
+
+def allowed_origin(origin, origins):
+    return bool(origin and origin.startswith(("http://", "https://")) and origin.rstrip("/") in origins)
 
 
 SCHEMA = 1
@@ -158,26 +159,13 @@ class TelemetryHub:
         return None
 
 
-async def serve_telemetry(client, hub, robot_id, mode, auth_store, origins, connections):
+async def serve_telemetry(client, hub, robot_id, origins, connections):
     if client.request.path != f"/api/v1/robots/{robot_id}/telemetry/ws":
         await client.close(4404, "Unknown robot or endpoint")
         return
     if not allowed_origin(client.request.headers.get("Origin"), origins):
         await client.close(4403, "Origin denied")
         return
-    token = None
-    identity = None
-    if mode == "local":
-        cookie = SimpleCookie()
-        try:
-            cookie.load(client.request.headers.get("Cookie", ""))
-            token = cookie[COOKIE_NAME].value
-        except Exception:
-            pass
-        identity = auth_store.session(token)
-        if identity is None or identity["robot_id"] != robot_id:
-            await client.close(4401, "Login required for this robot")
-            return
     if len(connections) >= 16:
         await client.close(1013, "Telemetry connection limit")
         return
@@ -214,11 +202,6 @@ async def serve_telemetry(client, hub, robot_id, mode, auth_store, origins, conn
 
     async def frames():
         while True:
-            if mode == "local":
-                current = auth_store.session(token)
-                if current is None or any(current[key] != identity[key] for key in ("username", "role", "robot_id")):
-                    await client.close(4401, "Session expired, revoked, or changed")
-                    return
             for stream, options in list(subscriptions.items()):
                 if time.monotonic() - last_sent.get(stream, 0) < 1 / options["max_rate_hz"]:
                     continue
@@ -256,7 +239,7 @@ async def serve_telemetry(client, hub, robot_id, mode, auth_store, origins, conn
 class TelemetryServer:
     """Loopback upstream; expose through the same TLS proxy as the REST API."""
 
-    def __init__(self, hub, robot_id, mode, auth_store):
+    def __init__(self, hub, robot_id):
         self.loop = asyncio.new_event_loop()
         self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
         self.thread.start()
@@ -265,7 +248,7 @@ class TelemetryServer:
 
         async def start():
             return await websockets.serve(
-                lambda client: serve_telemetry(client, hub, robot_id, mode, auth_store, origins, self.connections),
+                lambda client: serve_telemetry(client, hub, robot_id, origins, self.connections),
                 "127.0.0.1", int(setting("TELEMETRY_PORT", "9092")), max_size=4096,
                 compression=None, max_queue=4, write_limit=65536,
             )

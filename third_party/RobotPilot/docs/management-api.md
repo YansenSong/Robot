@@ -12,138 +12,128 @@
 |入口|用途|地址/协议|
 |---|---|---|
 |版本化管理 API|机器人状态、模板、运行、排程、故障、资产和巡检|`/api/v1/robots/{robot_id}/...`，HTTP JSON|
-|认证与用户|登录、会话、权限、用户管理|`/api/auth/status`、`/api/v1/auth/*`、`/api/v1/users`|
 |辅助 API|相机、录制、旧版积木和文本计划|`/api/camera/*`、`/api/recordings*` 等|
-|ROS 数据与操作|地图栅格、传感器、TF、地图/路线编辑、软件停止|rosbridge WebSocket；local模式通过同源 `/rosbridge` 反向代理|
+|ROS 数据与操作|地图栅格、传感器、TF、地图/路线编辑、软件停止|rosbridge WebSocket，仅限可信网络|
 |Agent 网关（可选）|自然语言助手会话和流式工具结果|`/agent-api/health`、`/agent-api/ws`；默认 `127.0.0.1:8769`|
 |Alpha MCP（可选）|供 Agent 使用的机器人业务工具|MCP stdio；不是 HTTP REST|
 
-Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使用 HTTPS，实际主机和端口由部署决定。默认 robot_id 为 `robot-001`，应先查询认证状态或当前用户，不能把示例 ID 当作所有设备通用 ID。当前服务是单机器人实例，不提供车队列表、分配机器人或跨设备调度 API。
+Flask 开发默认地址 `http://127.0.0.1:5050`，仅监听本机。默认 robot_id 为 `robot-001`，应先查询 /api/robot/status，不能把示例 ID 当作所有设备通用 ID。当前服务是单机器人实例，不提供车队列表、分配机器人或跨设备调度 API。
 
-下表中 `R` 代表 `/api/v1/robots/{robot_id}`。权限为最低角色，高角色包含低角色能力：Viewer < Operator < Engineer < Admin。`公开`仅指无需登录。自动 HEAD/OPTIONS 不作为独立业务接口列出。
+下表中 R 代表 `/api/v1/robots/{robot_id}`。接口仅供可信客户端使用。
 
-|方法|路径|作用|最低权限|
-|---|---|---|---|
-|POST|`/api/v1/auth/login`|登录并设置会话 Cookie|公开|
-|GET|`/api/v1/auth/me`|查询当前用户|Viewer|
-|GET|`/api/v1/auth/csrf`|获取当前会话 CSRF token|Viewer|
-|POST|`/api/v1/auth/logout`|退出并删除会话|Viewer|
-|GET|`/api/v1/users`|列出用户|Admin|
-|POST|`/api/v1/users`|创建用户|Admin|
-|PATCH|`/api/v1/users/<username>`|修改角色、机器人归属、启用状态|Admin|
-|GET|`R/maps/saved/<group_name>/<map_name>`|读取离线地图尺寸和坐标信息|Viewer|
-|GET|`R/maps/saved/<group_name>/<map_name>/image`|获取离线地图图片|Viewer|
-|GET|`R/maps/saved/<group_name>/<map_name>/rules`|读取离线地图区域规则|Viewer|
-|POST|`R/maps/saved/<group_name>/<map_name>/rules`|修改离线地图规则|Engineer|
-|GET|`R/maps/saved/by-id/<map_id>/rules`|按地图内容 ID 查找离线规则|Viewer|
-|GET|`R/maps/catalog`|列出地图目录及版本摘要|Viewer|
-|GET|`R/maps/catalog/<group_name>/<map_name>`|读取地图元数据和版本|Viewer|
-|PATCH|`R/maps/catalog/<group_name>/<map_name>`|修改园区、楼宇、楼层等元数据|Engineer|
-|GET|`R/maps/catalog/<group_name>/<map_name>/versions`|列出已记录地图版本|Viewer|
-|POST|`R/maps/catalog/<group_name>/<map_name>/versions`|为当前地图文件记录版本清单|Engineer|
-|GET|`R/status`|读取机器人综合状态及自主运行条件|Viewer|
-|GET|`R/inspection/capabilities`|查询巡检执行器能力与在线状态|Viewer|
-|POST|`R/battery/scenario`|设置仿真电池情景|Engineer|
-|GET|`R/health`|读取健康诊断、存储与在线状态|Viewer|
-|GET|`R/build`|查询构建版本和数据库 schema|Viewer|
-|GET|`R/events`|订阅机器人实时事件|Viewer|
-|GET|`R/events/history`|检索持久化机器人事件|Viewer|
-|GET|`R/missions`|列出任务模板|Viewer|
-|GET|`R/routes`|列出已保存路线|Viewer|
-|POST|`R/routes/<map_id>/<route_name>/mission`|把路线快照保存为任务模板|Operator|
-|GET|`R/missions/<mission_id>`|读取单个任务模板|Viewer|
-|GET|`R/waypoints`|列出指定地图的命名点位|Viewer|
-|POST|`R/waypoints`|创建命名点位|Engineer|
-|GET|`R/waypoints/<waypoint_id>`|读取命名点位|Viewer|
-|PATCH|`R/waypoints/<waypoint_id>`|修改命名点位|Engineer|
-|DELETE|`R/waypoints/<waypoint_id>`|删除命名点位|Engineer|
-|POST|`R/missions`|保存任务模板|Operator|
-|PUT|`R/missions/<mission_id>`|更新任务模板|Operator|
-|DELETE|`R/missions/<mission_id>`|删除任务模板|Operator|
-|POST|`R/tasks`|启动一次任务运行|Operator|
-|GET|`R/tasks`|获取当前运行及近期历史|Viewer|
-|GET|`R/tasks/<task_id>`|查询一次任务执行状态|Viewer|
-|POST|`R/tasks/<task_id>/commands`|暂停、恢复、取消、重试、跳步或解除保持|Operator|
-|GET|`R/schedules`|列出排程|Viewer|
-|GET|`R/schedules/<schedule_id>/runs`|查询某排程的触发记录|Viewer|
-|POST|`R/schedules`|创建定时排程|Operator|
-|PATCH|`R/schedules/<schedule_id>`|修改定时排程|Operator|
-|DELETE|`R/schedules/<schedule_id>`|删除定时排程|Operator|
-|GET|`R/commands/<command_id>`|查询异步命令确认结果|Viewer|
-|GET|`R/audit`|查询 API 写操作审计|Engineer|
-|GET|`R/faults`|按模块、级别、时间筛选故障|Viewer|
-|GET|`R/faults/<fault_id>`|读取单个故障|Viewer|
-|POST|`R/faults/<fault_id>/ack`|确认已知晓故障|Operator|
-|POST|`R/faults/<fault_id>/clear`|清理已恢复的故障记录|Engineer|
-|GET|`R/config`|读取平台当前配置|Viewer|
-|GET|`R/config/versions`|列出平台配置版本|Viewer|
-|PUT|`R/config`|创建并发布低电量阈值配置|Engineer|
-|POST|`R/config/versions/<int:version>/activate`|激活某配置版本并发布|Engineer|
-|GET|`R/logs`|检索每日日志文件|Viewer|
-|GET|`R/logs/<log_id>/download`|下载日志文件|Operator|
-|GET|`R/assets`|列出巡检对象资产|Viewer|
-|POST|`R/assets`|创建巡检对象资产|Engineer|
-|PATCH|`R/assets/<asset_id>`|修改资产信息或启停|Engineer|
-|GET|`R/assets/<asset_id>/waypoints`|查询资产关联的点位|Viewer|
-|PUT|`R/assets/<asset_id>/waypoints/<waypoint_id>`|关联资产和点位|Engineer|
-|DELETE|`R/assets/<asset_id>/waypoints/<waypoint_id>`|解除资产与点位关联|Engineer|
-|GET|`R/inspection/results`|检索巡检结果|Viewer|
-|GET|`R/inspection/results/<result_id>`|读取巡检结果与证据元数据|Viewer|
-|GET|`R/inspection/tasks`|检索近期巡检运行|Viewer|
-|GET|`R/inspection/evidence/<evidence_id>`|读取证据元数据|Viewer|
-|GET|`R/waypoints/<waypoint_id>/action-plan`|读取点位动作计划|Viewer|
-|PUT|`R/waypoints/<waypoint_id>/action-plan`|保存点位动作计划|Engineer|
-|POST|`R/inspection/tasks`|编译巡检模板或编译后启动|Operator|
-|GET|`R/inspection/alerts`|列出巡检异常告警|Viewer|
-|GET|`R/inspection/alerts/<alert_id>`|读取异常告警和证据|Viewer|
-|PATCH|`R/inspection/alerts/<alert_id>`|推进异常告警处理状态并写备注|Operator|
-|GET|`/api/auth/status`|查询认证模式与机器人标识|Viewer|
-|GET|`/api/camera/stream`|代理相机实时视频|Viewer|
-|GET|`/api/block-programs`|列出旧版积木程序|Viewer|
-|GET|`/api/block-programs/<path:name>`|读取旧版积木程序|Viewer|
-|POST|`/api/block-programs/<path:name>`|保存旧版积木程序|Operator|
-|DELETE|`/api/block-programs/<path:name>`|删除旧版积木程序|Operator|
-|GET|`/api/block-locations`|读取旧版命名位置|Viewer|
-|POST|`/api/block-locations/<path:name>`|保存旧版命名位置|Engineer|
-|DELETE|`/api/block-locations/<path:name>`|删除旧版命名位置|Engineer|
-|GET|`/api/block-run-history`|读取旧版程序运行历史|Viewer|
-|POST|`/api/block-run-history`|写入旧版程序运行历史|Operator|
-|DELETE|`/api/block-run-history`|清空旧版程序历史|Engineer|
-|POST|`/api/voice-plan`|把文本指令转换为动作计划|Operator|
-|GET|`/api/devices/serial-ports`|枚举后端主机串口|Engineer|
-|GET|`/api/recordings`|列出录制文件|Viewer|
-|GET|`/api/recordings/status`|查询当前录制和回放|Viewer|
-|POST|`/api/recordings/start`|开始 rosbag 录制|Engineer|
-|POST|`/api/recordings/stop`|停止当前录制|Engineer|
-|DELETE|`/api/recordings/<recording_id>`|删除录制及磁盘文件|Engineer|
-|GET|`/api/recordings/<recording_id>/download`|下载录制压缩包|Engineer|
-|POST|`/api/recordings/<recording_id>/replay/start`|开始回放录制|Engineer|
-|POST|`/api/recordings/replay/stop`|停止当前回放|Engineer|
-|POST|`/api/recordings/replay/pause`|暂停当前回放|Engineer|
-|POST|`/api/recordings/replay/resume`|继续当前回放|Engineer|
+|方法|路径|作用|
+|---|---|---|
+|GET|`R/maps/saved/<group_name>/<map_name>`|读取离线地图尺寸和坐标信息|
+|GET|`R/maps/saved/<group_name>/<map_name>/image`|获取离线地图图片|
+|GET|`R/maps/saved/<group_name>/<map_name>/rules`|读取离线地图区域规则|
+|POST|`R/maps/saved/<group_name>/<map_name>/rules`|修改离线地图规则|
+|GET|`R/maps/saved/by-id/<map_id>/rules`|按地图内容 ID 查找离线规则|
+|GET|`R/maps/catalog`|列出地图目录及版本摘要|
+|GET|`R/maps/catalog/<group_name>/<map_name>`|读取地图元数据和版本|
+|PATCH|`R/maps/catalog/<group_name>/<map_name>`|修改园区、楼宇、楼层等元数据|
+|GET|`R/maps/catalog/<group_name>/<map_name>/versions`|列出已记录地图版本|
+|POST|`R/maps/catalog/<group_name>/<map_name>/versions`|为当前地图文件记录版本清单|
+|GET|`R/status`|读取机器人综合状态及自主运行条件|
+|GET|`R/inspection/capabilities`|查询巡检执行器能力与在线状态|
+|POST|`R/battery/scenario`|设置仿真电池情景|
+|GET|`R/health`|读取健康诊断、存储与在线状态|
+|GET|`R/build`|查询构建版本和数据库 schema|
+|GET|`R/events`|订阅机器人实时事件|
+|GET|`R/events/history`|检索持久化机器人事件|
+|GET|`R/missions`|列出任务模板|
+|GET|`R/routes`|列出已保存路线|
+|POST|`R/routes/<map_id>/<route_name>/mission`|把路线快照保存为任务模板|
+|GET|`R/missions/<mission_id>`|读取单个任务模板|
+|GET|`R/waypoints`|列出指定地图的命名点位|
+|POST|`R/waypoints`|创建命名点位|
+|GET|`R/waypoints/<waypoint_id>`|读取命名点位|
+|PATCH|`R/waypoints/<waypoint_id>`|修改命名点位|
+|DELETE|`R/waypoints/<waypoint_id>`|删除命名点位|
+|POST|`R/missions`|保存任务模板|
+|PUT|`R/missions/<mission_id>`|更新任务模板|
+|DELETE|`R/missions/<mission_id>`|删除任务模板|
+|POST|`R/tasks`|启动一次任务运行|
+|GET|`R/tasks`|获取当前运行及近期历史|
+|GET|`R/tasks/<task_id>`|查询一次任务执行状态|
+|POST|`R/tasks/<task_id>/commands`|暂停、恢复、取消、重试、跳步或解除保持|
+|GET|`R/schedules`|列出排程|
+|GET|`R/schedules/<schedule_id>/runs`|查询某排程的触发记录|
+|POST|`R/schedules`|创建定时排程|
+|PATCH|`R/schedules/<schedule_id>`|修改定时排程|
+|DELETE|`R/schedules/<schedule_id>`|删除定时排程|
+|GET|`R/commands/<command_id>`|查询异步命令确认结果|
+|GET|`R/audit`|查询 API 写操作审计|
+|GET|`R/faults`|按模块、级别、时间筛选故障|
+|GET|`R/faults/<fault_id>`|读取单个故障|
+|POST|`R/faults/<fault_id>/ack`|确认已知晓故障|
+|POST|`R/faults/<fault_id>/clear`|清理已恢复的故障记录|
+|GET|`R/config`|读取平台当前配置|
+|GET|`R/config/versions`|列出平台配置版本|
+|PUT|`R/config`|创建并发布低电量阈值配置|
+|POST|`R/config/versions/<int:version>/activate`|激活某配置版本并发布|
+|GET|`R/logs`|检索每日日志文件|
+|GET|`R/logs/<log_id>/download`|下载日志文件|
+|GET|`R/assets`|列出巡检对象资产|
+|POST|`R/assets`|创建巡检对象资产|
+|PATCH|`R/assets/<asset_id>`|修改资产信息或启停|
+|GET|`R/assets/<asset_id>/waypoints`|查询资产关联的点位|
+|PUT|`R/assets/<asset_id>/waypoints/<waypoint_id>`|关联资产和点位|
+|DELETE|`R/assets/<asset_id>/waypoints/<waypoint_id>`|解除资产与点位关联|
+|GET|`R/inspection/results`|检索巡检结果|
+|GET|`R/inspection/results/<result_id>`|读取巡检结果与证据元数据|
+|GET|`R/inspection/tasks`|检索近期巡检运行|
+|GET|`R/inspection/evidence/<evidence_id>`|读取证据元数据|
+|GET|`R/waypoints/<waypoint_id>/action-plan`|读取点位动作计划|
+|PUT|`R/waypoints/<waypoint_id>/action-plan`|保存点位动作计划|
+|POST|`R/inspection/tasks`|编译巡检模板或编译后启动|
+|GET|`R/inspection/alerts`|列出巡检异常告警|
+|GET|`R/inspection/alerts/<alert_id>`|读取异常告警和证据|
+|PATCH|`R/inspection/alerts/<alert_id>`|推进异常告警处理状态并写备注|
+|GET|`/api/robot/status`|查询运行模式与机器人标识|
+|GET|`/api/camera/stream`|代理相机实时视频|
+|GET|`/api/block-programs`|列出旧版积木程序|
+|GET|`/api/block-programs/<path:name>`|读取旧版积木程序|
+|POST|`/api/block-programs/<path:name>`|保存旧版积木程序|
+|DELETE|`/api/block-programs/<path:name>`|删除旧版积木程序|
+|GET|`/api/block-locations`|读取旧版命名位置|
+|POST|`/api/block-locations/<path:name>`|保存旧版命名位置|
+|DELETE|`/api/block-locations/<path:name>`|删除旧版命名位置|
+|GET|`/api/block-run-history`|读取旧版程序运行历史|
+|POST|`/api/block-run-history`|写入旧版程序运行历史|
+|DELETE|`/api/block-run-history`|清空旧版程序历史|
+|POST|`/api/voice-plan`|把文本指令转换为动作计划|
+|GET|`/api/devices/serial-ports`|枚举后端主机串口|
+|GET|`/api/recordings`|列出录制文件|
+|GET|`/api/recordings/status`|查询当前录制和回放|
+|POST|`/api/recordings/start`|开始 rosbag 录制|
+|POST|`/api/recordings/stop`|停止当前录制|
+|DELETE|`/api/recordings/<recording_id>`|删除录制及磁盘文件|
+|GET|`/api/recordings/<recording_id>/download`|下载录制压缩包|
+|POST|`/api/recordings/<recording_id>/replay/start`|开始回放录制|
+|POST|`/api/recordings/replay/stop`|停止当前回放|
+|POST|`/api/recordings/replay/pause`|暂停当前回放|
+|POST|`/api/recordings/replay/resume`|继续当前回放|
 
-|POST|`R/map-operations`|提交地图操作|Engineer|
-|POST|`R/route-operations`|提交路线操作|Engineer|
-|POST|`R/software-stop/commands`|提交软件停止或释放|Operator|
-|GET|`R/operations/<operation_id>`|查询地图/路线/停止操作|Viewer|
-|POST|`R/operations/<operation_id>/reconcile`|人工核实并关闭未知结果|Engineer|
-|GET|`R/operations/events`|订阅持久化操作事件|Viewer|
-|GET|`R/routes/current`|读取当前路线草稿|Viewer|
-|GET|`R/telemetry`|查询业务遥测能力|Viewer|
+|POST|`R/map-operations`|提交地图操作|
+|POST|`R/route-operations`|提交路线操作|
+|POST|`R/software-stop/commands`|提交软件停止或释放|
+|GET|`R/operations/<operation_id>`|查询地图/路线/停止操作|
+|POST|`R/operations/<operation_id>/reconcile`|人工核实并关闭未知结果|
+|GET|`R/operations/events`|订阅持久化操作事件|
+|GET|`R/routes/current`|读取当前路线草稿|
+|GET|`R/telemetry`|查询业务遥测能力|
 
 原有 **97 个 HTTP 业务操作**（按方法+路径计数；其中包含一个 SSE 流和一个相机流），新增8个远程业务HTTP操作后共105个，见[远程管理接入](remote-management.md)；另有Agent健康HTTP、Agent WebSocket、业务遥测WebSocket、ROS WebSocket和MCP工具。
 
 ## 二、HTTP 通用规则与逐接口格式
 
-### 2.1 认证、请求头与错误
+### 2.1 请求头与错误
 
 - Flask请求体上限2 MiB，超限返回413。
 - `Content-Type: application/json`：有 JSON 请求体时使用。路径占位符在实际请求中替换为 URL 编码后的值，不保留尖括号。
-- `AUTH_MODE=local`：登录后携带 `robotpilot_session` Cookie，`HttpOnly; Secure; SameSite=Strict; Path=/`，有效期12小时。非 GET/HEAD/OPTIONS 的 API 请求还须带 `X-CSRF-Token`，登录接口除外。当前没有 Bearer token / OAuth / 公司 SSO 接口。
 - `X-Request-ID`：可传8–128位 `[A-Za-z0-9._:-]` 请求关联 ID；不合法或省略则服务端生成 UUID。API 响应带 `X-Request-Id`。
 - `Idempotency-Key`：下文标注的命令必填，8–128字符；同一操作重试复用同一 key，同 key 不同命令内容返回409。当前命令表 key 全局唯一，建议每个业务操作使用 UUID。
 - `If-Match: "3"`：乐观锁，数字来自资源的 `revision`；平台配置使用 `version`。这里使用数字版本，不是文件摘要。首次动作计划、地图元数据使用0；其他资源通常从1开始。
-- `AUTH_MODE=open`：仅允许回环监听，请求被赋予本地 Admin；用户管理和登录不可用。logout实现依赖本地会话存储，open模式不要调用。open模式不适合作为公司远程接入方式。
 - Flask CORS默认放行localhost/127.0.0.1:3000，可通过ROBOTPILOT_ALLOWED_ORIGINS配置完整来源；现已允许If-Match与Last-Event-ID，并暴露X-Request-Id、Location响应头。公司前端仍优先使用同源TLS反向代理，以满足Secure、SameSite=Strict会话要求。
 
 常规 API HTTP 错误响应：
@@ -157,7 +147,7 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 |200 / 201 / 204|成功 / 创建成功 / 成功且无响应体|
 |202|命令 accepted 或 pending；必须继续查命令和任务|
 |400|参数/枚举/格式不合法|
-|401 / 403|未登录 / 权限、机器人归属或CSRF不通过|
+|403|机器人编号不匹配|
 |404|资源不存在或该模式未提供能力|
 |409|业务状态冲突、机器人拒绝命令或幂等冲突|
 |412 / 428|版本已改变 / 缺少必需版本头（部分接口缺失头直接412）|
@@ -169,74 +159,10 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 以下 JSON 简写中 `?` 表示可选，`[]` 表示数组；未写 body 表示无需请求体。字段类型及约束见第三部分；非特殊说明时成功状态200。每条都给出实现位置，方便后续维护。
 
-#### H001 登录并设置会话 Cookie
-
-`POST /api/v1/auth/login`
-
-- 权限：公开。
-- 请求：{username:string,password:string}。
-- 响应：200 {csrf_token:string,expires_at:integer}；同时 Set-Cookie。
-- 实现：[`auth.py:316`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/auth.py#L316)。
-
-#### H002 查询当前用户
-
-`GET /api/v1/auth/me`
-
-- 权限：Viewer。
-- 请求：无。
-- 响应：{username:string,role:Role,robot_id:string}。
-- 实现：[`auth.py:337`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/auth.py#L337)。
-
-#### H003 获取当前会话 CSRF token
-
-`GET /api/v1/auth/csrf`
-
-- 权限：Viewer。
-- 请求：无。
-- 响应：{csrf_token:string或null}。
-- 实现：[`auth.py:342`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/auth.py#L342)。
-
-#### H004 退出并删除会话
-
-`POST /api/v1/auth/logout`
-
-- 权限：Viewer。
-- 请求：无。
-- 响应：{ok:true}；清除 Cookie；仅 local 模式可正常使用。
-- 实现：[`auth.py:347`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/auth.py#L347)。
-
-#### H005 列出用户
-
-`GET /api/v1/users`
-
-- 权限：Admin。
-- 请求：无。
-- 响应：{users:[{username,role,robot_id,enabled:0或1}]}。
-- 实现：[`auth.py:355`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/auth.py#L355)。
-
-#### H006 创建用户
-
-`POST /api/v1/users`
-
-- 权限：Admin。
-- 请求：{username,password,role,robot_id?}；密码 12–1024 字符；robot_id 默认本站机器人。
-- 响应：201 {created:true}。
-- 实现：[`auth.py:362`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/auth.py#L362)。
-
-#### H007 修改角色、机器人归属、启用状态
-
-`PATCH /api/v1/users/<username>`
-
-- 权限：Admin。
-- 请求：{role?:Role,robot_id?:string,enabled?:boolean}；未提供字段保留。
-- 响应：{updated:true}。
-- 实现：[`auth.py:379`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/auth.py#L379)。
-
 #### H008 读取离线地图尺寸和坐标信息
 
 `GET /api/v1/robots/<robot_id>/maps/saved/<group_name>/<map_name>`
 
-- 权限：Viewer。
 - 请求：query source?:ui或project，默认 ui。
 - 响应：SavedMap。
 - 实现：[`platform_api.py:1867`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L1867)。
@@ -245,7 +171,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/maps/saved/<group_name>/<map_name>/image`
 
-- 权限：Viewer。
 - 请求：query source?:ui或project。
 - 响应：image/png 二进制。
 - 实现：[`platform_api.py:1873`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L1873)。
@@ -254,7 +179,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/maps/saved/<group_name>/<map_name>/rules`
 
-- 权限：Viewer。
 - 请求：query source?:ui或project。
 - 响应：{map_key,map_id,version,rules:Rule[]}。
 - 实现：[`platform_api.py:1880`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L1880)。
@@ -263,7 +187,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/maps/saved/<group_name>/<map_name>/rules`
 
-- 权限：Engineer。
 - 请求：query source?；body {map_key,expected_version:integer,action:RuleAction,rule:object}。
 - 响应：{map_key,version,rules:Rule[]}；冲突 409。
 - 实现：[`platform_api.py:1888`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L1888)。
@@ -272,7 +195,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/maps/saved/by-id/<map_id>/rules`
 
-- 权限：Viewer。
 - 请求：path map_id:12 位小写十六进制。
 - 响应：{map_id,map_key,source,group,map,version,rules:Rule[]}。
 - 实现：[`platform_api.py:1904`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L1904)。
@@ -281,7 +203,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/maps/catalog`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：{robot_id,maps:[{group,map,metadata:MapMetadata或null,checksum,version_id,asset_count,version_count}],project_maps:[{name,loadable:boolean}]}。
 - 实现：[`platform_api.py:1936`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L1936)。
@@ -290,7 +211,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/maps/catalog/<group_name>/<map_name>`
 
-- 权限：Viewer。
 - 请求：path group_name,map_name。
 - 响应：{metadata:MapMetadata,current_checksum,current_version_id,asset_count,versions:MapVersion[]}。
 - 实现：[`platform_api.py:1977`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L1977)。
@@ -299,7 +219,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `PATCH /api/v1/robots/<robot_id>/maps/catalog/<group_name>/<map_name>`
 
-- 权限：Engineer。
 - 请求：If-Match 当前 revision（首次 0）；body MapMetadataPatch。
 - 响应：MapMetadata。
 - 实现：[`platform_api.py:1997`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L1997)。
@@ -308,7 +227,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/maps/catalog/<group_name>/<map_name>/versions`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：{versions:MapVersion[]}。
 - 实现：[`platform_api.py:2019`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2019)。
@@ -317,7 +235,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/maps/catalog/<group_name>/<map_name>/versions`
 
-- 权限：Engineer。
 - 请求：无；按文件 checksum 去重。
 - 响应：201 {version:MapVersion,created:true}；已存在 200、created:false。
 - 实现：[`platform_api.py:2025`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2025)。
@@ -326,7 +243,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/status`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：RobotStatus，见共享结构。
 - 实现：[`platform_api.py:2040`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2040)。
@@ -335,7 +251,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/inspection/capabilities`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：InspectionCapabilities；MissionManager 离线返回 503 {online:false,stale:true,actions:[],reason}。
 - 实现：[`platform_api.py:2108`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2108)。
@@ -344,7 +259,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/battery/scenario`
 
-- 权限：Engineer。
 - 请求：{scenario:string}；枚举见电池说明。
 - 响应：202 {status:"accepted",scenario,simulated:true}。
 - 实现：[`platform_api.py:2120`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2120)。
@@ -353,7 +267,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/health`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：Health，见共享结构。
 - 实现：[`platform_api.py:2142`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2142)。
@@ -362,16 +275,14 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/build`
 
-- 权限：Viewer。
 - 请求：无。
-- 响应：{robot_id,package,version,package_version,commit,built_at,ros_distro,frontend_build,robot_mode,battery_source,schema_versions:{platform:integer,auth:integer或null}}。
+- 响应：{robot_id,package,version,package_version,commit,built_at,ros_distro,frontend_build,robot_mode,battery_source,schema_versions:{platform:integer}}。
 - 实现：[`platform_api.py:2189`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2189)。
 
 #### H023 订阅机器人实时事件
 
 `GET /api/v1/robots/<robot_id>/events`
 
-- 权限：Viewer。
 - 请求：header Last-Event-ID?:integer，默认 0。
 - 响应：text/event-stream；见 SSE 协议。
 - 实现：[`platform_api.py:2209`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2209)。
@@ -380,7 +291,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/events/history`
 
-- 权限：Viewer。
 - 请求：query limit?:1–200 默认50,before?:正整数,type?,severity?,task_id?,request_id?,from?,to?；时间带时区。
 - 响应：{events:RobotEvent[],next_before:integer或null}。
 - 实现：[`platform_api.py:2269`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2269)。
@@ -389,7 +299,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/missions`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：{missions:Mission[]}。
 - 实现：[`platform_api.py:2304`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2304)。
@@ -398,7 +307,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/routes`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：{routes:[{name,map_id,map,group,route_key}]}。
 - 实现：[`platform_api.py:2309`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2309)。
@@ -407,7 +315,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/routes/<map_id>/<route_name>/mission`
 
-- 权限：Operator。
 - 请求：Idempotency-Key；无 body；route_name 不带 .csv；map_id 为12位小写十六进制。
 - 响应：CommandResult 加 mission_id；不会在此接口启动任务。
 - 实现：[`platform_api.py:2314`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2314)。
@@ -416,7 +323,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/missions/<mission_id>`
 
-- 权限：Viewer。
 - 请求：path mission_id。
 - 响应：Mission；不存在404。
 - 实现：[`platform_api.py:2337`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2337)。
@@ -425,7 +331,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/waypoints`
 
-- 权限：Viewer。
 - 请求：query map_id 必填、1–128字符。
 - 响应：{robot_id,map_id,waypoints:Waypoint[]}。
 - 实现：[`platform_api.py:2345`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2345)。
@@ -434,7 +339,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/waypoints`
 
-- 权限：Engineer。
 - 请求：body WaypointInput；必须绑定当前地图。
 - 响应：201 Waypoint；同图重名409。
 - 实现：[`platform_api.py:2353`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2353)。
@@ -443,7 +347,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/waypoints/<waypoint_id>`
 
-- 权限：Viewer。
 - 请求：path waypoint_id。
 - 响应：Waypoint。
 - 实现：[`platform_api.py:2367`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2367)。
@@ -452,7 +355,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `PATCH /api/v1/robots/<robot_id>/waypoints/<waypoint_id>`
 
-- 权限：Engineer。
 - 请求：If-Match；body WaypointInput 的部分字段。
 - 响应：Waypoint；版本冲突412。
 - 实现：[`platform_api.py:2375`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2375)。
@@ -461,7 +363,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `DELETE /api/v1/robots/<robot_id>/waypoints/<waypoint_id>`
 
-- 权限：Engineer。
 - 请求：If-Match；无body。
 - 响应：204 空响应；被模板引用409；无法检查引用503。
 - 实现：[`platform_api.py:2401`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2401)。
@@ -470,7 +371,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/missions`
 
-- 权限：Operator。
 - 请求：Idempotency-Key；body Mission。
 - 响应：CommandResult。
 - 实现：[`platform_api.py:2425`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2425)。
@@ -479,7 +379,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `PUT /api/v1/robots/<robot_id>/missions/<mission_id>`
 
-- 权限：Operator。
 - 请求：Idempotency-Key；body Mission，id 必须等于路径 mission_id。
 - 响应：CommandResult。
 - 实现：[`platform_api.py:2433`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2433)。
@@ -488,7 +387,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `DELETE /api/v1/robots/<robot_id>/missions/<mission_id>`
 
-- 权限：Operator。
 - 请求：Idempotency-Key；无body。
 - 响应：CommandResult。
 - 实现：[`platform_api.py:2441`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2441)。
@@ -497,7 +395,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/tasks`
 
-- 权限：Operator。
 - 请求：Idempotency-Key；{mission_id:string}。
 - 响应：CommandResult，确认后可能包含 task_id。
 - 实现：[`platform_api.py:2446`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2446)。
@@ -506,7 +403,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/tasks`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：{current:Task或null,history:Task[]}。
 - 实现：[`platform_api.py:2455`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2455)。
@@ -515,7 +411,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/tasks/<task_id>`
 
-- 权限：Viewer。
 - 请求：path task_id。
 - 响应：Task。
 - 实现：[`platform_api.py:2461`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2461)。
@@ -524,7 +419,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/tasks/<task_id>/commands`
 
-- 权限：Operator。
 - 请求：Idempotency-Key；{action:"pause"或"resume"或"cancel"或"retry"或"skip"或"release_hold"}。
 - 响应：CommandResult；动作能否执行由机器人当前状态决定。
 - 实现：[`platform_api.py:2471`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2471)。
@@ -533,7 +427,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/schedules`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：{schedules:Schedule[]}。
 - 实现：[`platform_api.py:2480`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2480)。
@@ -542,7 +435,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/schedules/<schedule_id>/runs`
 
-- 权限：Viewer。
 - 请求：path schedule_id。
 - 响应：{schedule_id,runs:ScheduleRun[]}；排程不存在404。
 - 实现：[`platform_api.py:2486`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2486)。
@@ -551,7 +443,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/schedules`
 
-- 权限：Operator。
 - 请求：Idempotency-Key；{schedule:ScheduleInput}。
 - 响应：CommandResult，确认后可能包含 schedule_id。
 - 实现：[`platform_api.py:2499`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2499)。
@@ -560,7 +451,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `PATCH /api/v1/robots/<robot_id>/schedules/<schedule_id>`
 
-- 权限：Operator。
 - 请求：Idempotency-Key、If-Match；body ScheduleInput 的部分字段。
 - 响应：CommandResult；版本冲突412。
 - 实现：[`platform_api.py:2514`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2514)。
@@ -569,7 +459,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `DELETE /api/v1/robots/<robot_id>/schedules/<schedule_id>`
 
-- 权限：Operator。
 - 请求：Idempotency-Key、If-Match；无body。
 - 响应：CommandResult。
 - 实现：[`platform_api.py:2545`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2545)。
@@ -578,7 +467,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/commands/<command_id>`
 
-- 权限：Viewer。
 - 请求：path command_id。
 - 响应：CommandResult；不是任务到达结果。
 - 实现：[`platform_api.py:2567`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2567)。
@@ -587,7 +475,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/audit`
 
-- 权限：Engineer。
 - 请求：query limit?默认100并裁剪至1–200,before?:正整数,actor?,request_id?,method?,from?,to?。
 - 响应：{entries:[{id,request_id,actor,robot_id,method,path,status_code,timestamp}],next_before:integer或null}。
 - 实现：[`platform_api.py:2600`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2600)。
@@ -596,7 +483,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/faults`
 
-- 权限：Viewer。
 - 请求：query active?:"true",status?:all或active或resolved或cleared,module?,severity?:WARNING或ERROR,from?,to?,limit?默认100裁剪1–500,offset?默认0。
 - 响应：{faults:Fault[],total,limit,offset,next_offset:integer或null}。
 - 实现：[`platform_api.py:2619`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2619)。
@@ -605,7 +491,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/faults/<fault_id>`
 
-- 权限：Viewer。
 - 请求：path fault_id。
 - 响应：Fault。
 - 实现：[`platform_api.py:2666`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2666)。
@@ -614,7 +499,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/faults/<fault_id>/ack`
 
-- 权限：Operator。
 - 请求：无body。
 - 响应：Fault；写入 acknowledged_by、acknowledged_at。
 - 实现：[`platform_api.py:2674`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2674)。
@@ -623,7 +507,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/faults/<fault_id>/clear`
 
-- 权限：Engineer。
 - 请求：无body。
 - 响应：Fault；机器人端未恢复或已清理409。
 - 实现：[`platform_api.py:2682`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2682)。
@@ -632,7 +515,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/config`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：{scope:"platform",...ConfigVersion}。
 - 实现：[`platform_api.py:2695`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2695)。
@@ -641,7 +523,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/config/versions`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：{versions:[{version,active,actor,created_at}]}（最多100条摘要，不含config）。
 - 实现：[`platform_api.py:2700`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2700)。
@@ -650,7 +531,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `PUT /api/v1/robots/<robot_id>/config`
 
-- 权限：Engineer。
 - 请求：If-Match 当前配置 version；{low_battery_threshold:integer[1,99]}，不允许其他字段。
 - 响应：201 {scope:"platform",runtime_delivery:"published",...ConfigVersion}。
 - 实现：[`platform_api.py:2705`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2705)。
@@ -659,7 +539,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/config/versions/<int:version>/activate`
 
-- 权限：Engineer。
 - 请求：path version:integer；无body。
 - 响应：{scope:"platform",runtime_delivery:"published",...ConfigVersion}。
 - 实现：[`platform_api.py:2727`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2727)。
@@ -668,7 +547,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/logs`
 
-- 权限：Viewer。
 - 请求：query module?,task_id?,fault_code?,from?,to?,limit?:1–200默认50,offset?:0–100000默认0。
 - 响应：{logs:LogFile[],total,limit,offset,next_offset,truncated:boolean,time_field:"modified_at"}。
 - 实现：[`platform_api.py:2842`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2842)。
@@ -677,7 +555,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/logs/<log_id>/download`
 
-- 权限：Operator。
 - 请求：path log_id，取自日志列表。
 - 响应：文件附件；不存在404。
 - 实现：[`platform_api.py:2938`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2938)。
@@ -686,7 +563,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/assets`
 
-- 权限：Viewer。
 - 请求：query map_id?；最多200条、按name排序。
 - 响应：{assets:Asset[]}。
 - 实现：[`platform_api.py:2951`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2951)。
@@ -695,7 +571,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/assets`
 
-- 权限：Engineer。
 - 请求：{name:string[1,100],map_id:string,metadata?:object}；metadata JSON长度≤8192；绑定当前地图。
 - 响应：201 {asset_id,map_id,map_version_id,revision:1}。
 - 实现：[`platform_api.py:2969`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2969)。
@@ -704,7 +579,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `PATCH /api/v1/robots/<robot_id>/assets/<asset_id>`
 
-- 权限：Engineer。
 - 请求：If-Match；{name?,metadata?:object,map_id?,active?:boolean}；metadata整体替换。
 - 响应：{asset_id,name,map_id,map_version_id,metadata,revision}。
 - 实现：[`platform_api.py:2995`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L2995)。
@@ -713,7 +587,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/assets/<asset_id>/waypoints`
 
-- 权限：Viewer。
 - 请求：path asset_id。
 - 响应：{waypoints:[Waypoint 加 linked_at]}；该接口enabled可为0/1。
 - 实现：[`platform_api.py:3033`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L3033)。
@@ -722,7 +595,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `PUT /api/v1/robots/<robot_id>/assets/<asset_id>/waypoints/<waypoint_id>`
 
-- 权限：Engineer。
 - 请求：无body；二者地图和版本必须一致。
 - 响应：201 {asset_id,waypoint_id,linked:true}；重复关联仍201。
 - 实现：[`platform_api.py:3045`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L3045)。
@@ -731,7 +603,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `DELETE /api/v1/robots/<robot_id>/assets/<asset_id>/waypoints/<waypoint_id>`
 
-- 权限：Engineer。
 - 请求：无body。
 - 响应：204 空响应；关联不存在404。
 - 实现：[`platform_api.py:3059`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L3059)。
@@ -740,7 +611,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/inspection/results`
 
-- 权限：Viewer。
 - 请求：query task_id?,waypoint_id?,asset_id?,outcome?,source?,limit?:1–200默认50,offset?:0–100000默认0。
 - 响应：{results:InspectionResult[],limit,offset,next_offset}；枚举见共享结构。
 - 实现：[`platform_api.py:3071`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L3071)。
@@ -749,7 +619,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/inspection/results/<result_id>`
 
-- 权限：Viewer。
 - 请求：path result_id。
 - 响应：InspectionResult 加 evidence:Evidence[]。
 - 实现：[`platform_api.py:3109`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L3109)。
@@ -758,7 +627,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/inspection/tasks`
 
-- 权限：Viewer。
 - 请求：query q?,status?:running或paused或succeeded或failed或cancelled,since?,until?,limit?:1–50默认20,offset?:0–500默认0。
 - 响应：{tasks:InspectionTaskSummary[],limit,offset,next_offset,available_history_runs,history_window_limited:boolean}。
 - 实现：[`platform_api.py:3122`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L3122)。
@@ -767,7 +635,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/inspection/evidence/<evidence_id>`
 
-- 权限：Viewer。
 - 请求：path evidence_id。
 - 响应：{evidence_id,inspection_result_id,media_type,checksum,available:0或1,recorded_at,media_status:"AVAILABLE"或"UNAVAILABLE",media_url:null}。
 - 实现：[`platform_api.py:3214`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L3214)。
@@ -776,7 +643,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/waypoints/<waypoint_id>/action-plan`
 
-- 权限：Viewer。
 - 请求：path waypoint_id。
 - 响应：{waypoint_id,revision,actions:InspectionAction[],executable:false}；尚未保存404。
 - 实现：[`platform_api.py:3226`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L3226)。
@@ -785,7 +651,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `PUT /api/v1/robots/<robot_id>/waypoints/<waypoint_id>/action-plan`
 
-- 权限：Engineer。
 - 请求：If-Match（首次0）；{actions:InspectionAction[]}，最多20项。
 - 响应：{waypoint_id,revision,actions,executable:false}；保存不直接执行。
 - 实现：[`platform_api.py:3236`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L3236)。
@@ -794,7 +659,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/inspection/tasks`
 
-- 权限：Operator。
 - 请求：Idempotency-Key；InspectionTaskInput，见专项说明。
 - 响应：仅编译成功201 {status:"compiled",mission_id,task_id:null,schedule_path:"/scheduler"}；启动返回{mission_id,task_id,status,command:CommandResult}；保存未确认返回{mission_id,mission:CommandResult}。
 - 实现：[`platform_api.py:3280`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L3280)。
@@ -803,7 +667,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/inspection/alerts`
 
-- 权限：Viewer。
 - 请求：query map_id?和map_version_id?必须同时提供；limit?:1–200默认100,offset?:0–100000默认0。
 - 响应：{alerts:InspectionAlert[],limit,offset,next_offset}。
 - 实现：[`platform_api.py:3469`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L3469)。
@@ -812,7 +675,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/inspection/alerts/<alert_id>`
 
-- 权限：Viewer。
 - 请求：path alert_id。
 - 响应：{alert:InspectionAlert,evidence:Evidence[]}。
 - 实现：[`platform_api.py:3500`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L3500)。
@@ -821,25 +683,22 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `PATCH /api/v1/robots/<robot_id>/inspection/alerts/<alert_id>`
 
-- 权限：Operator。
 - 请求：If-Match；{state:AlertState,note?:string最长2000}；状态流转见下文。
 - 响应：{alert_id,state,revision}。
 - 实现：[`platform_api.py:3517`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py#L3517)。
 
-#### H074 查询认证模式与机器人标识
+#### H074 查询运行模式与机器人标识
 
-`GET /api/auth/status`
+`GET /api/robot/status`
 
-- 权限：Viewer。
 - 请求：无。
-- 响应：{mode,robot_mode,robot_id,requestedMode,implemented,warning,remoteAddr,isLocalNetwork}。
+- 响应：{robot_mode,robot_id,isLocalNetwork,manual_drive_enabled?}。
 - 实现：[`flask_app.py:615`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L615)。
 
 #### H075 代理相机实时视频
 
 `GET /api/camera/stream`
 
-- 权限：Viewer。
 - 请求：query topic必填，仅/depth_camera/image_raw或/depth_camera/depth/image_raw；quality?:1–90默认45,width?:1–1280默认480,height?:1–720默认360。
 - 响应：MJPEG multipart/x-mixed-replace 流；上游不可用503。
 - 实现：[`flask_app.py:636`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L636)。
@@ -848,7 +707,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/block-programs`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：{programs:[{name,updated_at}]}。
 - 实现：[`flask_app.py:672`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L672)。
@@ -857,7 +715,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/block-programs/<path:name>`
 
-- 权限：Viewer。
 - 请求：path name。
 - 响应：BlockProgram。
 - 实现：[`flask_app.py:701`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L701)。
@@ -866,7 +723,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/block-programs/<path:name>`
 
-- 权限：Operator。
 - 请求：{workspace:object,plan?:array}；name为1–64位字母数字开头，允许空格/点/下划线/连字符。
 - 响应：201 BlockProgram。
 - 实现：[`flask_app.py:710`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L710)。
@@ -875,7 +731,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `DELETE /api/block-programs/<path:name>`
 
-- 权限：Operator。
 - 请求：无body。
 - 响应：{deleted:name}。
 - 实现：[`flask_app.py:737`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L737)。
@@ -884,7 +739,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/block-locations`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：{locations:{位置名:{x:number,y:number,yaw:number}}}。
 - 实现：[`flask_app.py:750`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L750)。
@@ -893,7 +747,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/block-locations/<path:name>`
 
-- 权限：Engineer。
 - 请求：{x:number,y:number,yaw:number}；名字规则同积木程序。
 - 响应：201 {name,location:{x,y,yaw},locations:object}。
 - 实现：[`flask_app.py:755`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L755)。
@@ -902,7 +755,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `DELETE /api/block-locations/<path:name>`
 
-- 权限：Engineer。
 - 请求：无body。
 - 响应：{deleted:name,locations:object}。
 - 实现：[`flask_app.py:775`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L775)。
@@ -911,7 +763,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/block-run-history`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：{history:BlockRun[]}，最多100条。
 - 实现：[`flask_app.py:791`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L791)。
@@ -920,7 +771,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/block-run-history`
 
-- 权限：Operator。
 - 请求：BlockRunInput，见共享结构。
 - 响应：201 {entry:BlockRun,history:BlockRun[]}。
 - 实现：[`flask_app.py:796`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L796)。
@@ -929,7 +779,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `DELETE /api/block-run-history`
 
-- 权限：Engineer。
 - 请求：无body。
 - 响应：{history:[]}。
 - 实现：[`flask_app.py:823`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L823)。
@@ -938,7 +787,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/voice-plan`
 
-- 权限：Operator。
 - 请求：{transcript:string非空,locations?:object}。
 - 响应：{plan:array,transcript:string}；仅生成计划。
 - 实现：[`flask_app.py:832`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L832)。
@@ -947,7 +795,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/devices/serial-ports`
 
-- 权限：Engineer。
 - 请求：无。
 - 响应：{ports:[{device,description:string或null,manufacturer:string或null,vid:integer或null,pid:integer或null}],supported:boolean}。
 - 实现：[`flask_app.py:852`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L852)。
@@ -956,7 +803,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/recordings`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：{recordings:Recording[]}。
 - 实现：[`flask_app.py:906`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L906)。
@@ -965,7 +811,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/recordings/status`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：{recording:null或{id,name,startedAt,topics},replay:null或{id,startedAt,paused:boolean,rate:number}}。
 - 实现：[`flask_app.py:916`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L916)。
@@ -974,7 +819,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/recordings/start`
 
-- 权限：Engineer。
 - 请求：{name:string[1,64],topics?:string[]或null,description?:string}；省略topics录制全部；数组不能为空，单个话题需匹配`^/[A-Za-z0-9_/]{1,255}$`；description截断500字符。
 - 响应：201 {id,name,startedAt}。
 - 实现：[`flask_app.py:944`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L944)。
@@ -983,7 +827,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/recordings/stop`
 
-- 权限：Engineer。
 - 请求：无body。
 - 响应：{stopped:true}；无当前录制409。
 - 实现：[`flask_app.py:993`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L993)。
@@ -992,7 +835,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `DELETE /api/recordings/<recording_id>`
 
-- 权限：Engineer。
 - 请求：无body。
 - 响应：{deleted:recording_id}；录制/回放中409。
 - 实现：[`flask_app.py:1012`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L1012)。
@@ -1001,7 +843,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/recordings/<recording_id>/download`
 
-- 权限：Engineer。
 - 请求：无。
 - 响应：application/zip 附件；录制未结束409。
 - 实现：[`flask_app.py:1035`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L1035)。
@@ -1010,7 +851,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/recordings/<recording_id>/replay/start`
 
-- 权限：Engineer。
 - 请求：{rate?:number} 默认1，0<rate≤10；录制状态须complete或interrupted。
 - 响应：201 {id,startedAt,rate}。
 - 实现：[`flask_app.py:1077`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L1077)。
@@ -1019,7 +859,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/recordings/replay/stop`
 
-- 权限：Engineer。
 - 请求：无body。
 - 响应：{stopped:true}。
 - 实现：[`flask_app.py:1114`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L1114)。
@@ -1028,7 +867,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/recordings/replay/pause`
 
-- 权限：Engineer。
 - 请求：无body。
 - 响应：{paused:true}。
 - 实现：[`flask_app.py:1135`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L1135)。
@@ -1037,7 +875,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/recordings/replay/resume`
 
-- 权限：Engineer。
 - 请求：无body。
 - 响应：{paused:false}。
 - 实现：[`flask_app.py:1147`](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py#L1147)。
@@ -1046,7 +883,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/map-operations`
 
-- 权限：Engineer。
 - 请求：Idempotency-Key；{action,parameters}，支持save/switch/switch_project/create_group/rename/delete/rename_group/delete_group。
 - 响应：202或200 Operation；参数、执行前停止要求见[远程管理](remote-management.md#4-地图操作参数)。
 - 详细合同：[公司远程管理接入](remote-management.md)。
@@ -1056,7 +892,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/route-operations`
 
-- 权限：Engineer。
 - 请求：Idempotency-Key；{action,parameters}；每次包含map_id、map_version_id，支持replace/clear/save/load/rename/delete。
 - 响应：202或200 Operation；点位为x/y/yaw/wait_seconds，详见[远程管理](remote-management.md#5-路线操作参数和草稿)。
 - 详细合同：[公司远程管理接入](remote-management.md)。
@@ -1066,7 +901,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/software-stop/commands`
 
-- 权限：Operator。
 - 请求：Idempotency-Key；{action:request_stop或request_release,reason?:string最长500}。
 - 响应：202或200 Operation；等待同ID持久锁存反馈。
 - 详细合同：[公司远程管理接入](remote-management.md)。
@@ -1076,7 +910,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/operations/<operation_id>`
 
-- 权限：Viewer。
 - 请求：path operation_id。
 - 响应：Operation，包含status、phase、message、request、result及关联ID；不存在404。
 - 详细合同：[公司远程管理接入](remote-management.md)。
@@ -1086,7 +919,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `POST /api/v1/robots/<robot_id>/operations/<operation_id>/reconcile`
 
-- 权限：Engineer。
 - 请求：{note:string[1,1000]}，仅unknown操作。
 - 响应：Operation，status=failed、phase=reconciled；不取消或回滚实际调用。
 - 详细合同：[公司远程管理接入](remote-management.md)。
@@ -1096,7 +928,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/operations/events`
 
-- 权限：Viewer。
 - 请求：Last-Event-ID?:非负整数。
 - 响应：text/event-stream，event=operation，data=完整Operation；与旧事件流游标独立。
 - 详细合同：[公司远程管理接入](remote-management.md)。
@@ -1106,7 +937,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/routes/current`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：{map_id,map_version_id,group,map,route,waypoints:[{x,y,yaw,wait_seconds}]}；超过5秒无更新503。
 - 详细合同：[公司远程管理接入](remote-management.md)。
@@ -1116,7 +946,6 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 `GET /api/v1/robots/<robot_id>/telemetry`
 
-- 权限：Viewer。
 - 请求：无。
 - 响应：{schema_version:1,websocket_path,encodings,streams:[{name,max_rate_hz,...}]}；实际数据走业务WebSocket。
 - 详细合同：[公司远程管理接入](remote-management.md)。
@@ -1126,7 +955,7 @@ Flask 开发默认地址 `http://127.0.0.1:5050`；生产 `AUTH_MODE=local` 使�
 
 ### 3.1 基础类型与坐标
 
-`string` 为字符串，`integer` 为整数，`number` 为有限数值，`boolean` 为 true/false。时间通常是带时区 ISO 8601 / RFC3339 字符串，如 `2026-11-14T08:00:00+08:00`；登录 `expires_at` 为 Unix 秒。可空字段用 `null`，不要替换为0或空字符串。SQLite 直接输出的标志字段可能是0/1，本文逐项指出。
+`string` 为字符串，`integer` 为整数，`number` 为有限数值，`boolean` 为 true/false。时间通常是带时区 ISO 8601 / RFC3339 字符串，如 `2026-11-14T08:00:00+08:00`。可空字段用 `null`，不要替换为0或空字符串。SQLite 直接输出的标志字段可能是0/1，本文逐项指出。
 
 地图坐标通常为 `map` 坐标系，位置单位米、角度单位弧度、速度单位 m/s。命名点位使用 `yaw`；任务模板平面姿态使用四元数 `z=sin(yaw/2), w=cos(yaw/2)`，其中 `pose.z` 是四元数分量，不是高度。ROS 标准 Pose 则分别使用 `position.z` 和 `orientation.z`。
 
@@ -1393,7 +1222,7 @@ voice-plan返回的plan元素带type，允许navigate、navigate_named、wait、
 
 ### 4.1 SSE 事件流
 
-请求 `GET R/events`，携带Cookie，断线续接时携带 `Last-Event-ID`。响应为 `text/event-stream`、`Cache-Control:no-store`、`X-Accel-Buffering:no`。
+请求 `GET R/events`，断线续接时携带 `Last-Event-ID`。响应为 `text/event-stream`、`Cache-Control:no-store`、`X-Accel-Buffering:no`。
 
 ```text
 id: 123
@@ -1402,7 +1231,7 @@ data: {"robot_id":"robot-001","pose":null,"pose_stale":true}
 
 ```
 
-上例仅展示报文字段。一个消息以空行结束；data为JSON字符串。服务每2秒检查一次，单连接最多150轮，客户端需自动重连；会话失效时断流。状态未变化可能只发送 `: keepalive` 注释。
+上例仅展示报文字段。一个消息以空行结束；data为JSON字符串。服务每2秒检查一次，单连接最多150轮，客户端需自动重连。状态未变化可能只发送 `: keepalive` 注释。
 
 |event 名称|data格式|
 |---|---|
@@ -1417,7 +1246,7 @@ data: {"robot_id":"robot-001","pose":null,"pose_stale":true}
 
 ### 4.2 rosbridge 连接和消息封装
 
-open开发模式常用 `ws://127.0.0.1:9090`。local模式使用 `wss://部署主机/rosbridge` 同源反向代理到角色网关（默认127.0.0.1:9091），网关再连接内部9090。local网关校验Cookie和Origin，约30秒检查会话；4401表示会话无效、4403表示Origin拒绝、4400表示无效JSON，1011表示上游不可用。
+本机使用 ws://127.0.0.1:9090。HTTPS 页面需要同源 /rosbridge WebSocket 代理。
 
 ROS2原始类型写法如`std_msgs/msg/String`，现有ROSLIB/rosbridge客户端通常使用`std_msgs/String`。下面按当前前端写法列出。
 
@@ -1439,27 +1268,13 @@ ROS2原始类型写法如`std_msgs/msg/String`，现有ROSLIB/rosbridge客户端
 
 读请求示例：`{"op":"publish","topic":"/nav_data_req","msg":{}}`（std_msgs/Empty）。服务调用：`{"op":"call_service","id":"get-state-1","service":"/map_server/get_state","args":{}}`，响应为service_response并携带id、result和values。取消订阅使用op=unsubscribe。
 
-### 4.3 local网关权限白名单
+### 4.3 连接边界
 
-|操作/资源|最低角色|说明|
-|---|---|---|
-|subscribe / unsubscribe / ping|Viewer|订阅不保证话题发布者存在|
-|发布 /nav_data_req、/ackermann/routes/request、/WP_req|Viewer|只读请求触发|
-|/mission/command|Viewer|仅允许JSON内command=query；模板写入、启动等走REST|
-|/safety/software_stop/request|Viewer或Operator|get_state为Viewer；request_stop/request_release为Operator|
-|/stop|Operator|std_msgs/Bool，旧版停止/释放入口|
-|/ui_operation|Engineer|地图和路线文件操作|
-|/ackermann/routes/plan_request、/ackermann/routes/operation、/area_rules/command|Engineer|白名单允许；仍须存在接收节点|
-|rosapi只读服务、以/get_state或/get_parameters结尾服务|Viewer|图谱查询、生命周期和参数读取|
-|以/change_state或/set_parameters结尾服务|Engineer|生命周期/参数写入|
-|/navigate_to_pose/_action/cancel_goal|Operator|底层Action取消；业务任务取消优先走REST|
-|/cmd_vel、/goal_pose、/initialpose、/new_way_point等未登记写入|禁止|即使Admin也不会由该网关放行|
-
-拒绝响应：`{"op":"status","level":"error","id":"原消息id或null","msg":"ROS operation denied by platform policy"}`。可advertise不代表任意publish均允许。`/ackermann/routes/operation`在网关名单中，但当前RouteStore订阅的是/ui_operation，不能据名单认定前者已实现业务处理。
+本机直连 rosbridge，无账号和角色过滤。仅允许可信客户端访问。
 
 ### 4.4 软件停止
 
-请求String内层：`{action:"get_state"|"request_stop"|"request_release",request_id:string,source?:string,reason?:string}`。local网关会把source改写为`web:用户名`。
+请求String内层：`{action:"get_state"|"request_stop"|"request_release",request_id:string,source?:string,reason?:string}`。
 
 响应订阅 `/safety/software_stop/state`（std_msgs/String），内层SoftwareStopState：`{active:boolean,source:string,reason:string,request_id:string,observed_at:time,result:"confirmed"|"rejected"|"degraded",durable:boolean,physical_estop:{available:boolean,active:boolean或null}}`。额外字段允许扩展。
 
@@ -1504,7 +1319,7 @@ ROS2原始类型写法如`std_msgs/msg/String`，现有ROSLIB/rosbridge客户端
 
 没有选中资源时旧协议可能使用字符串`"Null"`，与REST的JSON null不同。RouteStore约5秒主动发布目录。
 
-10列路线点数组：`[position.x,position.y,position.z,orientation.x,orientation.y,orientation.z,orientation.w,metadata0,wait_hours,wait_minutes]`。通过 `/new_way_point` 的PoseWithCovarianceStamped接收时，后三列来自covariance[0..2]，属于旧协议复用，不能按真实协方差解释。RouteStore支持接收该点位话题，但local网关不放行该话题写入；local可用Engineer的replace_route批量编辑。
+10列路线点数组：`[position.x,position.y,position.z,orientation.x,orientation.y,orientation.z,orientation.w,metadata0,wait_hours,wait_minutes]`。通过 `/new_way_point` 的PoseWithCovarianceStamped接收时，后三列来自covariance[0..2]，属于旧协议复用，不能按真实协方差解释。RouteStore支持接收该点位话题，也可用 replace_route 批量编辑。
 
 路线规划预览：发布 `/ackermann/routes/plan_request` String，内层 `{id:string,start:Pose,goal:Pose}`；Pose为`{position:{x,y,z?},orientation:{x?,y?,z?,w?}}`，固定map坐标。订阅 `/ackermann/routes/plan_response` String，内层成功 `{id,poses:[{pose:Pose}]}`，失败 `{id,error:string}`。调用底层`/compute_path_to_pose`，planner_id为GridBased，仅规划预览，不驱动车辆。
 
@@ -1545,12 +1360,12 @@ ROS2原始类型写法如`std_msgs/msg/String`，现有ROSLIB/rosbridge客户端
 |/localization/map_bundle|std_msgs/String|2D/3D地图一致性 JSON，用于REST readiness|
 |/robot/heartbeat|std_msgs/String|机器人心跳 JSON，用于robot_connection|
 |/robot/events/outbox、/robot/events/ack|std_msgs/String|内部事件同步；batch含schema_version、robot_id、events；ack含schema_version、robot_id、through_seq；公司前端使用REST/SSE|
-|/battery/sim_scenario、/battery/platform_config|std_msgs/String|内部仿真/配置下发，使用REST触发，非local网关公开写入口|
+|/battery/sim_scenario、/battery/platform_config|std_msgs/String|内部仿真/配置下发，使用REST触发|
 |/area_rules/state、/area_rules/ack、/area_rules/control、/area_rules/command|std_msgs/String|区域规则与控制，见4.6|
 |/ackermann/routes/*、/nav_data_req、/nav_data_resp、/ui_operation、/ui_message、/WP_req、/WayPoints_topic|见4.5|地图/路线编辑协议|
-|/cmd_vel|geometry_msgs/Twist|遥控配置；local网关禁写|
-|/goal_pose|geometry_msgs/PoseStamped|旧导航目标配置；local网关禁写，robotContract导航入口尚未配置|
-|/initialpose、/new_way_point|geometry_msgs/PoseWithCovarianceStamped|旧定位/路线点配置；local网关禁写|
+|/cmd_vel|geometry_msgs/Twist|遥控配置|
+|/goal_pose|geometry_msgs/PoseStamped|旧导航目标配置，robotContract导航入口尚未配置|
+|/initialpose、/new_way_point|geometry_msgs/PoseWithCovarianceStamped|旧定位/路线点配置|
 |/may_set_point、/sensors、/charge_station_connected、/dock_trigger_status、/dock_trigger、/undock_robot|旧前端常量/组件约定|没有统一RobotPilot REST合同；需核实外部发布者/接收者，不能据名称认定可用|
 |/map_server/get_state、/planner_server/get_state|lifecycle_msgs/srv/GetState|请求{}，响应{current_state:{id,label}}|
 |上述节点/change_state|lifecycle_msgs/srv/ChangeState|请求{transition:{id:integer,label?:string}}，响应{success:boolean}|
@@ -1588,7 +1403,7 @@ rosapi可读服务清单：`/rosapi/topics,/rosapi/topic_type,/rosapi/services,/
 
 ### 5.1 Agent HTTP / WebSocket
 
-这部分为本地开发助手能力，**不与Flask local登录共享认证合同**。网关仅监听127.0.0.1，默认8769；WebSocket需Origin在白名单内，默认localhost:3000与127.0.0.1:3000。
+这部分为本地开发助手能力，网关仅监听127.0.0.1，默认8769；WebSocket需Origin在白名单内，默认localhost:3000与127.0.0.1:3000。
 
 `GET /agent-api/health` → `200 application/json`：`{"status":"ok","mode":"local-development"}`。其余HTTP路径404。
 
@@ -1647,7 +1462,7 @@ items.status可为running/done/error/aborted/interrupted。通用错误 `{"type"
 
 幂等key须8–128位字母数字、点、下划线、冒号或连字符。操作记录初始含operation_id（即idempotency_key）、status:"unknown"、completed:false、verified:false、type、message；后续查询按可用状态补齐。idempotency_key作为业务操作身份，须稳定复用，不同内容不得复用。
 
-当前适配器只允许回环HTTP平台地址；运动工具要求后端open模式、simulation模式且 `ALPHA_ALLOW_MOTION=simulation`，硬件运动未启用，也未实现local登录会话适配。不能把这套开发网关直接当成公司生产控制接口。completed仅在任务成功且导航证据校验通过时为true。
+当前适配器只允许回环HTTP平台地址；运动工具要求后端 simulation 模式且 `ALPHA_ALLOW_MOTION=simulation`，硬件运动未启用，也未实现local登录会话适配。不能把这套开发网关直接当成公司生产控制接口。completed仅在任务成功且导航证据校验通过时为true。
 
 此外 `alpha_mcp/readonly_bridge.py` 是供检查进程使用的只读rosbridge过滤器：允许部分rosapi图谱查询、导航/软件停止/电池/诊断等订阅和ping；不提供机器人业务写入口。`alpha_mcp/ros_inspect.py`为检查辅助脚本，不是新增REST路由。
 
@@ -1664,14 +1479,14 @@ items.status可为running/done/error/aborted/interrupted。通用错误 `{"type"
 |巡检证据图片/视频文件下载|没有；目前media_url=null|
 |无限历史任务、完整巡检运行报表|任务列表为MissionManager近期窗口；长期可查询的事件/巡检结果另有接口|
 |公司SSO、API key、多机器人车队管理|没有现成接口|
-|浏览器手动/cmd_vel控制|open模式前端存在相关配置；local网关明确禁写|
+|浏览器手动/cmd_vel控制|由机器人运行模式与前端控制开关决定|
 |机器人硬件Agent运动|当前MCP只开放显式仿真开发模式|
 
 旧前端已包含浏览器点位迁移兼容逻辑；这不代表所有localStorage数据都已服务端化。公司前端应以REST持久化点位为准，避免把单台浏览器数据误当共享数据库。
 
 ### 6.2 建议的最小对接链路
 
-1. 查询 `/api/auth/status`；local模式登录，保存Cookie和csrf_token，再GET `/api/v1/auth/me`确认角色和robot_id。
+1. 查询 `/api/robot/status`，确认 robot_id 和 robot_mode。
 2. GET `R/build`、`R/status`、`R/health`；订阅 `R/events`。检查数据stale与readiness_blockers。
 3. GET地图catalog；需要地图栅格/传感器实时显示时接rosbridge；离线展示使用saved地图JSON及image。
 4. 普通执行：保存Mission（幂等key A）→确认命令accepted→POST tasks（key B）→GET command取得task_id→查询Task及证据。
@@ -1687,12 +1502,10 @@ Flask还提供 `GET /ros/<path:filename>`（ROSLIB等静态资源）、`GET /`�
 
 - [platform_api.py](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/platform_api.py)：版本化机器人管理路由、事件、数据库输出与桥接。
 - [flask_app.py](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/flask_app.py)：相机、录制、旧版积木、文本计划、错误/CORS处理。
-- [auth.py](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/auth.py)：会话、CSRF、角色、用户管理及旧路由权限。
-- [rosbridge_gateway.py](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/rosbridge_gateway.py)：ROS操作白名单与会话守卫。
 - [folders_handler.py](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/folders_handler.py)、[route_store.py](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/route_store.py)：地图/路线消息协议。
 - [route_tasks.py](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/route_tasks.py)、[saved_map_editor.py](../ros2/src/robotpilot_ui_package/robotpilot_ui_package/saved_map_editor.py)：路线模板转换、离线地图格式。
 - [前端常量](../web/src/shared/constants/index.js)、[robotContract](../web/src/shared/robot/robotContract.js)：前端集成入口与未配置项。
 - [MissionManager](../../../src/extension/mission_manager/mission_manager/node.py)、[MissionStore](../../../src/extension/mission_manager/mission_manager/store.py)、[Scheduler](../../../src/extension/mission_manager/mission_manager/scheduler.py)：RobotPilot REST所依赖的机器人端模板、运行和排程格式。
 - [区域规则](../../../src/extension/area_rules/area_rules/rules.py)：规则参数与变更校验。
 
-原97个HTTP操作与新增8个远程业务操作均按源码核对；新增接口、业务WebSocket及部署说明详见remote-management.md。数据格式依据当前源码，未启动机器人或发送实际控制命令。后续源码变更应同步更新本文，生产对接仍需在目标部署执行登录、跨域/代理和真实返回数据联调。
+业务 WebSocket 及部署说明详见 remote-management.md。

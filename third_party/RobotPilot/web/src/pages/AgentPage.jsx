@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { AuthContext } from "../app/App";
+import { RobotContext } from "../app/App";
 import {
   DashboardCard,
   SectionHeader,
@@ -341,9 +341,9 @@ function AgentWorkspace({ robotId }) {
 }
 
 export default function AgentPage() {
-  const { mode, robotId } = useContext(AuthContext);
+  const { robotId } = useContext(RobotContext);
   const local = ["localhost", "127.0.0.1"].includes(window.location.hostname);
-  const enabled = import.meta.env.DEV && local && mode === "open";
+  const enabled = import.meta.env.DEV && local;
   return (
     <div className="agent-page">
       <SectionHeader

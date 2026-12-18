@@ -3,7 +3,7 @@ import { useRuntimeConfig } from "../app/App";
 import { useT } from "../shared/i18n/i18n";
 
 /**
- * Demo Mode 开启时始终显示，不允许关闭。它与 AuthModeBanner 的警告采用相同展示方式，但原因不同：
+ * Demo Mode 开启时始终显示，不允许关闭。
  * 此横幅用于明确遥测数据是模拟数据，避免被误认为来自真实机器人。它也提供了快速切回真实连接的入口，
  * 符合“允许从 Demo 切换到真实连接”的需求。
  */
