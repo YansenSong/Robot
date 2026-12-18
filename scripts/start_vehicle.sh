@@ -2,13 +2,13 @@
 #==========================================
 # 实车启动脚本 (ROS 2 Humble)
 #
-#   lidar   启动 Hesai LiDAR + RViz2
+#   lidar   启动 Livox MID-360s + RViz2
 #   imu     仅启动 LPMS-IG1 IMU
 #   bridge  仅启动 STM32 运动接口后端 (motion_interface)
 #   status  仅启动 sta__ 状态接收（不发任何控制帧，用于台架联调）
 #   all     启动 LiDAR + RViz2 + STM32 运动接口（不自动启动 IMU）
 #   nav     启动 Smac Hybrid-A* + NeuPAN 完整导航栈
-#   mapping 启动 LIO-SAM 建图（LiDAR + IMU + LIO-SAM），不下发任何控制
+#   mapping 启动 Better FAST-LIO2 建图（MID-360s + 内置 IMU），不下发任何控制
 #==========================================
 
 set -eo pipefail
@@ -16,7 +16,8 @@ set -eo pipefail
 ROS2_DISTRO="${ROS2_DISTRO:-humble}"
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VEHICLE_CONFIG="${VEHICLE_CONFIG:-${PROJECT_DIR}/config/vehicle.yaml}"
-LIDAR_CONFIG="${LIDAR_CONFIG:-${PROJECT_DIR}/src/sensors/lidar/config/config.yaml}"
+LIDAR_CONFIG="${MID360_CONFIG:-${LIDAR_CONFIG:-${PROJECT_DIR}/src/sensors/lidar/config/MID360s_config.json}}"
+MAPPING_IMU_PORT="${IMU_PORT:-}"
 IMU_PORT="${IMU_PORT:-/dev/ttyUSB0}"
 IMU_SENSOR_ID="${IMU_SENSOR_ID:-1}"
 IMU_PARAMS_FILE="${IMU_PARAMS_FILE:-${PROJECT_DIR}/src/sensors/imu/config/lpms_ig1_rs232_calibration.yaml}"
@@ -37,7 +38,7 @@ usage() {
     cat <<EOF
 用法: $0 <lidar|imu|bridge|status|all|nav|mapping> [map]
 
-  lidar   启动 Hesai LiDAR + RViz2
+  lidar   启动 Livox MID-360s + RViz2
   imu     仅启动 LPMS-IG1 IMU
   bridge  仅启动 motion_interface 的 STM32 后端
   status  仅启动 sta__ 状态接收，不下发任何控制帧（台架联调用）
@@ -45,16 +46,20 @@ usage() {
   nav     启动 Smac Hybrid-A* + NeuPAN 完整导航栈
           map 可传地图目录、map.yaml 或 map.pgm
   nav 地图目录需包含 map.yaml、map.pgm、GlobalMap.pcd
-  mapping 启动 LIO-SAM 建图：LiDAR + IMU + LIO-SAM + LIO-SAM RViz
+  mapping 启动 Better FAST-LIO2 建图：MID-360s + 内置 IMU + RViz
           不启动运动接口，建图时推车/遥控移动即可
 
 环境变量:
   VEHICLE_CONFIG 项目级车辆参数，默认: config/vehicle.yaml
-  LIDAR_CONFIG   Hesai 配置文件，默认: src/sensors/lidar/config/config.yaml
+  LIDAR_CONFIG   MID-360s 配置文件，默认: src/sensors/lidar/config/MID360s_config.json
   IMU_PORT       LPMS RS232 串口，默认: /dev/ttyUSB0
   IMU_SENSOR_ID  LPMS 传感器 ID，默认: 1
   IMU_PARAMS_FILE LPMS 软件标定文件，默认使用项目内标定结果
   ROS2_DISTRO    ROS 发行版，默认: humble
+  MAPPING_IMU    internal（默认，内置 IMU）或 lpms（外置 IMU）
+  MID360_CONFIG  MID-360s 驱动 JSON 路径
+  MAPPING_START_DRIVER  已有传感器话题时置 false
+  MAPPING_LOOP_CLOSURE  是否启用回环，默认 false
   MAPPING_RVIZ   mapping 模式是否开 RViz，默认: true（置 false 可无头建图）
 
 示例:
@@ -66,7 +71,7 @@ usage() {
   $0 nav maps/my_map
   $0 mapping
   VEHICLE_CONFIG=/path/to/vehicle.yaml $0 bridge
-  LIDAR_CONFIG=/path/to/hesai.yaml $0 lidar
+  LIDAR_CONFIG=/path/to/MID360s_config.json $0 lidar
   IMU_PORT=/dev/ttyUSB0 IMU_SENSOR_ID=1 $0 imu
   MAPPING_RVIZ=false $0 mapping
 EOF
@@ -80,7 +85,6 @@ ENABLE_CONTROL=false
 ENABLE_STATUS=false
 ENABLE_NAVIGATION=false
 NAVIGATION_RVIZ=false
-ENABLE_MAPPING=false
 
 case "$MODE" in
     lidar)
@@ -111,12 +115,7 @@ case "$MODE" in
         ENABLE_IMU=true
         ;;
     mapping)
-        # mapping.launch.py starts the LiDAR and the IMU itself; these two flags
-        # are only turned on so this script's config validation and logging
-        # apply to them the same way as in the other modes.
-        ENABLE_LIDAR=true
-        ENABLE_IMU=true
-        ENABLE_MAPPING=true
+        log_info "MID-360s + Better FAST-LIO2，IMU: ${MAPPING_IMU:-internal}"
         ;;
     help|-h|--help)
         usage
@@ -145,7 +144,7 @@ fi
 source "$ROS_SETUP"
 source "$WORKSPACE_SETUP"
 
-if $ENABLE_CONTROL || $ENABLE_NAVIGATION || $ENABLE_MAPPING; then
+if $ENABLE_CONTROL || $ENABLE_NAVIGATION; then
     if [[ ! -f "$VEHICLE_CONFIG" ]]; then
         log_error "车辆参数文件不存在: ${VEHICLE_CONFIG}"
         exit 1
@@ -159,9 +158,6 @@ if $ENABLE_LIDAR; then
         exit 1
     fi
     log_info "LiDAR 配置: ${LIDAR_CONFIG}"
-    if grep -Eq 'device_ip_address:[[:space:]]*""|udp_port:[[:space:]]*0([[:space:]]|$)' "$LIDAR_CONFIG"; then
-        log_warn "LiDAR 配置仍包含空 IP 或 udp_port=0；请确认已填写实车参数。"
-    fi
 fi
 
 if $ENABLE_IMU; then
@@ -237,19 +233,23 @@ log_info "=============================="
 log_info "  实车启动模式: ${MODE}"
 log_info "=============================="
 
-if [[ "$MODE" == "mapping" ]]; then
+if [[ "$MODE" == "lidar" ]]; then
+    LAUNCH_CMD=(
+        ros2 launch mid360_bringup mid360.launch.py
+        "config_file:=$LIDAR_CONFIG" "rviz:=$LIDAR_RVIZ" "xfer_format:=0"
+    )
+elif [[ "$MODE" == "mapping" ]]; then
     LAUNCH_CMD=(
         ros2 launch vehicle_bringup mapping.launch.py
-        "vehicle_config:=${VEHICLE_CONFIG}"
-        "lidar_config:=${LIDAR_CONFIG}"
-        "enable_imu:=${ENABLE_IMU}"
-        "imu_port:=${IMU_PORT}"
-        "imu_sensor_id:=${IMU_SENSOR_ID}"
-        "imu_params_file:=${IMU_PARAMS_FILE}"
-        "points_topic:=/lidar_points"
-        "use_sim_time:=false"
+        "lidar_config:=$LIDAR_CONFIG"
+        "imu_source:=${MAPPING_IMU:-internal}"
+        "start_driver:=${MAPPING_START_DRIVER:-true}"
+        "loop_closure:=${MAPPING_LOOP_CLOSURE:-false}"
         "use_rviz:=${MAPPING_RVIZ}"
     )
+    if [[ -n "$MAPPING_IMU_PORT" ]]; then
+        LAUNCH_CMD+=("imu_port:=$MAPPING_IMU_PORT")
+    fi
 elif [[ "$MODE" == "nav" ]]; then
     LAUNCH_CMD=(
         ros2 launch nav_neupan_bringup navigation.launch.py

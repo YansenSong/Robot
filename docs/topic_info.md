@@ -25,7 +25,10 @@
 |---|---|---|
 | `/goal_pose` | `geometry_msgs/msg/PoseStamped` | 导航目标 |
 | `/plan` | `nav_msgs/msg/Path` | NeuPAN 栈的 Smac 全局路径 |
-| `/lidar_points` | `sensor_msgs/msg/PointCloud2` | Hesai 实车点云默认输出 |
+| `/livox/lidar` | `sensor_msgs/msg/PointCloud2` 或 `livox_ros_driver2/msg/CustomMsg` | MID-360s 单独查看时使用前者，建图和导航使用后者 |
+| `/livox/imu` | `sensor_msgs/msg/Imu` | MID-360s 内置 IMU |
+| `/lidar_points` | `sensor_msgs/msg/PointCloud2` | 导航格式转换输出，包含 ring 和 time |
+| `/ultrasonic/distances_mm` | `std_msgs/msg/UInt16MultiArray` | S21C 六路超声波距离（毫米） |
 | `/scan` | `sensor_msgs/msg/LaserScan` | 二维障碍物输入 |
 | `/imu/data` | `sensor_msgs/msg/Imu` | LPMS-IG1 IMU 数据 |
 | `/neupan_cmd_vel_raw` | `geometry_msgs/msg/Twist` | NeuPAN 原始 Ackermann 命令 |

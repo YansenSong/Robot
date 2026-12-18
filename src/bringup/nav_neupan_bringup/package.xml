@@ -13,7 +13,7 @@
   <exec_depend>smac_neupan_bridge</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
-  <exec_depend>lidar_driver</exec_depend>
+  <exec_depend>mid360_bringup</exec_depend>
   <exec_depend>imu</exec_depend>
   <exec_depend>motion_interface</exec_depend>
   <exec_depend>nav2_common</exec_depend>

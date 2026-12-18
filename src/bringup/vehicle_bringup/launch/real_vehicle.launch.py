@@ -64,11 +64,11 @@ def _configured_components(context, motion_interface_share):
 
 
 def generate_launch_description():
-    lidar_share = get_package_share_directory('lidar_driver')
+    lidar_share = get_package_share_directory('mid360_bringup')
     imu_share = get_package_share_directory('imu')
     motion_interface_share = get_package_share_directory('motion_interface')
 
-    default_lidar_config = os.path.join(lidar_share, 'config', 'config.yaml')
+    default_lidar_config = os.path.join(lidar_share, 'config', 'MID360s_config.json')
     arguments = [
         DeclareLaunchArgument(
             'vehicle_config',
@@ -78,13 +78,14 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'enable_lidar',
             default_value='false',
-            description='Start the Hesai LiDAR driver.',
+            description='Start the MID-360s driver.',
         ),
         DeclareLaunchArgument(
             'lidar_config',
             default_value=default_lidar_config,
-            description='Path to lidar_driver YAML configuration.',
+            description='Path to MID-360s JSON configuration.',
         ),
+        DeclareLaunchArgument('lidar_xfer_format', default_value='0', choices=['0', '1']),
         DeclareLaunchArgument(
             'lidar_rviz',
             default_value='false',
@@ -142,12 +143,13 @@ def generate_launch_description():
 
     lidar = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            os.path.join(lidar_share, 'launch', 'start.py')
+            os.path.join(lidar_share, 'launch', 'mid360.launch.py')
         ),
         condition=IfCondition(LaunchConfiguration('enable_lidar')),
         launch_arguments={
-            'config_path': LaunchConfiguration('lidar_config'),
-            'with_rviz': LaunchConfiguration('lidar_rviz'),
+            'config_file': LaunchConfiguration('lidar_config'),
+            'xfer_format': LaunchConfiguration('lidar_xfer_format'),
+            'rviz': LaunchConfiguration('lidar_rviz'),
         }.items(),
     )
 

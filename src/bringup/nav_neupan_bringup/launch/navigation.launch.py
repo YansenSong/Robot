@@ -122,14 +122,18 @@ def _scan_node(context):
 
     The transform is published unconditionally, not behind an RViz switch:
     NeuPAN calls lookup_transform(map_frame, laser_link) and this is the only
-    publisher of laser_link in the navigation modes. The placeholder in the
-    LiDAR driver launch is gated on the standalone RViz view, which
-    scripts/start_vehicle.sh turns off for nav/nav2.
+    publisher of laser_link in the navigation modes.
     """
     share = get_package_share_directory('nav_neupan_bringup')
     vehicle_config = LaunchConfiguration('vehicle_config').perform(context)
     layout = _load_lidar_mounting(vehicle_config)
     return [
+        Node(
+            package='mid360_bringup', executable='mid360_nav_cloud',
+            condition=IfCondition(LaunchConfiguration('start_hardware')),
+            parameters=[{'lidar_frame': layout['lidar_frame']}],
+            remappings=[('scan', '/livox/lidar'), ('points', LaunchConfiguration('points_topic'))],
+        ),
         Node(
             package='area_rules', executable='area_rules', name='area_rules',
             output='screen', respawn=True, respawn_delay=1.0,
@@ -189,7 +193,7 @@ def generate_launch_description():
     nav_share = get_package_share_directory('nav_neupan_bringup')
     vehicle_share = get_package_share_directory('vehicle_bringup')
     nav_status_share = get_package_share_directory('nav_status')
-    lidar_share = get_package_share_directory('lidar_driver')
+    lidar_share = get_package_share_directory('mid360_bringup')
     motion_share = get_package_share_directory('motion_interface')
     project_dir = LaunchConfiguration('project_dir')
     vehicle_config = LaunchConfiguration('vehicle_config')
@@ -206,7 +210,7 @@ def generate_launch_description():
         DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument(
             'lidar_config',
-            default_value=os.path.join(lidar_share, 'config', 'config.yaml')),
+            default_value=os.path.join(lidar_share, 'config', 'MID360s_config.json')),
         DeclareLaunchArgument('enable_imu', default_value='false'),
         DeclareLaunchArgument('imu_port', default_value='/dev/ttyUSB0'),
         DeclareLaunchArgument('imu_sensor_id', default_value='1'),
@@ -247,6 +251,7 @@ def generate_launch_description():
             'enable_lidar': 'true',
             'lidar_config': LaunchConfiguration('lidar_config'),
             'lidar_rviz': 'false',
+            'lidar_xfer_format': '1',
             'enable_imu': LaunchConfiguration('enable_imu'),
             'imu_port': LaunchConfiguration('imu_port'),
             'imu_sensor_id': LaunchConfiguration('imu_sensor_id'),

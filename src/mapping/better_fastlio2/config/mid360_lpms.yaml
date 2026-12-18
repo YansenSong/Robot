@@ -1,0 +1,9 @@
+# Overlay for the measured, axis-aligned external LPMS-IG1 installation.
+# IMU origin in the MID-360s frame is [0, +0.08, -0.02] m.
+/**:
+  ros__parameters:
+    common.imu_topic: /imu/data
+    frames.body: imu_link
+    frames.tf_child: imu_link
+    mapping.extrinsic_T: [0.0, -0.08, 0.02]
+    mapping.extrinsic_R: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]

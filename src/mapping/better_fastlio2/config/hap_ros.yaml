@@ -1,0 +1,75 @@
+/**:
+  ros__parameters:
+    common.lid_topic: /livox/lidar
+    common.repub_topic: /livox/lidar_repub
+    common.imu_topic: /imu
+    common.time_sync_en: false
+    preprocess.lidar_type: 1
+    preprocess.livox_type: 2
+    preprocess.scan_line: 6
+    preprocess.blind: 4.0
+    camera.camera_external:
+    - 0.0
+    - -1.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - -1.0
+    - 0.3
+    - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    camera.camera_internal:
+    - 516.23584
+    - 0.0
+    - 641.125888
+    - 0.0
+    - 0.0
+    - 533.185608
+    - 338.72537
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    - 0.0
+    mapping.acc_cov: 0.1
+    mapping.gyr_cov: 0.1
+    mapping.b_acc_cov: 0.0001
+    mapping.b_gyr_cov: 0.0001
+    mapping.fov_degree: 100.0
+    mapping.det_range: 260.0
+    mapping.extrinsic_est_en: true
+    mapping.extrinsic_T:
+    - 0.05512
+    - 0.02226
+    - -0.0297
+    mapping.extrinsic_R:
+    - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    publish.path_en: false
+    publish.scan_publish_en: true
+    publish.dense_publish_en: true
+    publish.scan_bodyframe_pub_en: true
+    pcd_save.map_save_en: true
+    pcd_save.interval: -1
+    common.rootDir: /tmp/better_fastlio2/
+    common.savePCD: false
+    common.saveSCD: false
+    common.saveLOG: false
+    common.map_save_en: false
+    common.savePCDDirectory: PCDs/
+    common.saveSCDDirectory: SCDs/
+    common.saveLOGDirectory: LOG/

@@ -1,0 +1,23 @@
+/**:
+  ros__parameters:
+    relo.priorDir: /home/yixin-f/fast-lio2/src/data_loc
+    relo.cloudTopic: /cloud_registered
+    relo.poseTopic: /Odometry
+    relo.searchDis: 5.0
+    relo.searchNum: 3
+    relo.trustDis: 5.0
+    relo.regMode: 4
+    relo.extrinsic_T:
+    - 1.77
+    - -0.0
+    - -0.05
+    relo.extrinsic_R:
+    - -1.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - -1.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0

@@ -1,4 +1,4 @@
-"""Verify the LIO-SAM export becomes a map the UI can catalog."""
+"""Verify the Better FAST-LIO2 export becomes a map the UI can catalog."""
 
 import os
 import sys
@@ -26,7 +26,7 @@ class _Handler:
 def test_lio_save_creates_catalog_map_and_keeps_point_cloud(tmp_path):
     group = tmp_path / "Warehouse"
     staging = group / ".FloorA.saving-test"
-    snapshot = staging / "20261008_120000"
+    snapshot = staging / "cloud"
     snapshot.mkdir(parents=True)
     (snapshot / "GlobalMap.pcd").write_bytes(b"point cloud")
     converter = tmp_path / "converter"

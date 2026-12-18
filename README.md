@@ -4,26 +4,31 @@
 
 ## 1. 主要组件
 
-- `config/vehicle.yaml`：项目级车辆几何、硬限制、规划限制、LiDAR/IMU 外参的唯一配置源（不是 ROS package）
-- `src/mapping/lio-sam`：建图
+- `config/vehicle.yaml`：项目级车辆几何、硬限制、规划限制、导航用 MID-360s/LPMS 外参的配置源（不是 ROS package）
+- `src/mapping/better_fastlio2`：建图
 - `src/localization/liorf_localization`：先验地图定位
 - `src/planning/nav2_smac_planner`、`src/planning/smac_neupan_bridge`：Smac 全局规划及目标/路径桥接
 - `src/control/neupan_ros2`、`src/control/motion_interface`：局部规划、命令安全门及 STM32 UDP 实车接口
 - `src/bringup/nav_neupan_bringup`：Smac + NeuPAN 导航栈启动包
 - `src/bringup/vehicle_bringup`：共用实车传感器、运动接口和定位启动
 - `src/extension/nav_status`：导航状态监控
-- `src/sensors/lidar`、`src/sensors/imu`：LiDAR 与 IMU 传感器驱动
+- `src/sensors/lidar`、`src/sensors/imu`：MID-360s 启动包与 LPMS 驱动
+- `src/sensors/ultrasonic_radar`：WHEELTEC S21C 六路超声波驱动（`s21c_ultrasonic`）
 - `src/extension/nav_pointcloud_filter`：导航点云车体过滤
 
 上述分类目录不是 ROS 功能包；各包名称以其 `package.xml` 为准。
 
 ## 2. 编译
 
+建图需要 GTSAM 4.2、GeographicLib、PCL 和 OpenCV 开发包。需要先安装 Livox SDK2 和支持 MID-360s 的完整 ROS 2 驱动，并在构建前加载驱动工作区。切换自仿真分支时使用干净的构建与安装目录，避免旧的同名消息包遮蔽实车驱动。
+
 ```bash
 source /opt/ros/humble/setup.bash
+source ~/livox_ws/install/setup.bash  # 按实际驱动工作区路径调整
+ros2 pkg executables livox_ros_driver2  # 须包含 livox_ros_driver2_node
 git submodule sync --recursive
 git submodule update --init --recursive
-colcon build --base-paths src --symlink-install --allow-overriding nav2_smac_planner
+MAKEFLAGS=-j2 colcon build --base-paths src --symlink-install --allow-overriding nav2_smac_planner
 source install/setup.bash
 ```
 
@@ -35,18 +40,18 @@ source install/setup.bash
 config/vehicle.yaml
 ```
 
-它不是 ROS package。实车启动链路把它的绝对路径传给各模块，再分别映射到 `motion_interface`、Smac + NeuPAN 导航栈、LIORF 和 LIO-SAM。
+它不是 ROS package。实车启动链路把它的绝对路径传给各模块，再分别映射到 `motion_interface`、Smac + NeuPAN 导航栈、LIORF。
 
 主要职责：
 
 - `geometry`：车长、车宽、轴距、轮距、轮胎尺寸、前后悬
 - `control_limits`：STM32 执行侧硬限制
 - `planning`：Smac、NeuPAN 共用的规划/运动约束和 footprint
-- `sensor_extrinsics.lidar_to_imu`：LIORF 与 LIO-SAM 共用的 LiDAR/IMU 外参
+- `sensor_extrinsics.lidar_to_imu`：LIORF 导航用 MID-360s/LPMS 外参
 
 当前车辆几何和 footprint 已标记为 `VERIFIED`；底盘速度/转角硬限制和 LiDAR/IMU 外参仍需要实车确认。设备 IP、端口、串口等部署参数继续留在各自驱动/接口配置中。
 
-LiDAR/IMU 外参直接对应 LIO-SAM/LIORF：
+LIORF 使用下列外参。MID-360s 建图单独读取建图包中的实车配置。
 
 ```yaml
 vehicle:
@@ -58,7 +63,7 @@ vehicle:
       orientation_matrix: [r00, r01, r02, r10, r11, r12, r20, r21, r22]
 ```
 
-外参未标记为 `VERIFIED` 时，LIORF 和 LIO-SAM 都会拒绝启动。
+外参未标记为 `VERIFIED` 时，LIORF 会拒绝启动。
 
 ## 4. 实车启动入口
 
@@ -98,29 +103,40 @@ Smac Hybrid-A*
   -> STM32
 ```
 
+### S21C 六路超声波
+
+单独运行 `ros2 run s21c_ultrasonic s21c_ultrasonic_node`，默认使用 `/dev/ttyACM0`、115200 8N1。
+可在命令后添加 `--ros-args -p port:=/dev/ttyACM1` 切换串口。距离按通道顺序发布至 `/ultrasonic/distances_mm`，单位毫米。建图和导航不会自动启动该节点。
+
 ## 6. 导航车辆参数
 
 Smac + NeuPAN 从根目录 `config/vehicle.yaml` 获取最小转弯半径、车体几何、footprint 和规划速度。
 
 ## 7. 定位与建图
 
-导航栈使用 LIORF 先验地图定位，并要求根配置中的 LiDAR/IMU 外参为 `VERIFIED`。
+导航栈使用 LIORF 先验地图定位。**实车导航前请重新测量 MID-360s 的安装位姿和相对 LPMS 的外参。** `config/vehicle.yaml` 中 `sensor_mounting.lidar` 和 `sensor_extrinsics.lidar_to_imu` 暂存旧禾赛数值，状态为 `NOT VERIFIED`，会阻止使用旧参数启动导航。单独查看雷达和建图不依赖这些参数。
 
-LIO-SAM 建图（LiDAR + IMU + LIO-SAM 一次拉起，不启动运动接口，推车走一圈即可）：
+建图使用 **MID-360s + 内置 IMU**，默认启动 Livox 驱动、Better FAST-LIO2 和 RViz，不启动底盘控制。主机雷达网口 IP 为 `192.168.1.5`，雷达 IP 为 `192.168.1.180`。启动时保持静止，IMU 初始化完成后再推车。
 
 ```bash
 bash scripts/start_vehicle.sh mapping
+# 可选，外置 LPMS-IG1（仅适用于参考工程中的安装关系）
+MAPPING_IMU=lpms bash scripts/start_vehicle.sh mapping
 ```
 
-坐标系、LiDAR/IMU 外参和雷达安装位姿都由启动文件从 `config/vehicle.yaml` 注入，不写在各包的参数文件里。
+两条命令任选其一。已有驱动发布话题时可设置 `MAPPING_START_DRIVER=false`。详细参数、外参和测试见 [MID-360s 实车建图](src/mapping/better_fastlio2/MID360_MAPPING.md)。导航通过 `mid360_nav_cloud` 生成带 ring/time 的 `/lidar_points`，定位仍使用外置 LPMS。
 
 存图与转图：
 
 ```bash
-ros2 service call /lio_sam/save_map lio_sam/srv/SaveMap \
-  "{resolution: 0.2, destination: $(pwd)/maps}"
-# 产出 maps/<时间戳>/GlobalMap.pcd，再用该时间戳目录转 2D 图
-bash scripts/pcd_to_map.sh maps/<时间戳>
+source /opt/ros/humble/setup.bash
+source install/setup.bash
+# 服务直接写入目标目录。为每次建图指定新目录，避免覆盖已有地图。
+map_dir="maps/$(date +%Y%m%d_%H%M%S)"
+ros2 service call /save_map better_fastlio2/srv/SaveMap \
+  "{resolution: 0.2, destination: '$PWD/$map_dir'}"
+# 确认 success 为 true 后执行
+bash scripts/pcd_to_map.sh "$map_dir"
 ```
 
 `pcd2gridmap` 是普通 CMake 工程，首次使用前需要编译：

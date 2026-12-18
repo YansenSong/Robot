@@ -1,0 +1,65 @@
+# MID-360s CustomMsg (offset_time in ns) + built-in IMU. Map origin: initial IMU pose.
+/**:
+  ros__parameters:
+    common.lid_topic: /livox/lidar
+    common.imu_topic: /livox/imu
+    common.time_sync_en: false
+    common.rootDir: /tmp/better_fastlio2/mid360/
+    common.savePCD: false
+    common.savePCDDirectory: PCDs/
+    common.saveSCD: false
+    common.saveSCDDirectory: SCDs/
+    common.saveLOG: false
+    common.saveLOGDirectory: LOG/
+    common.map_save_en: false
+    common.pcd_save_interval: -1
+    preprocess.lidar_type: 1
+    preprocess.livox_type: 1
+    preprocess.scan_line: 4
+    preprocess.blind: 0.5
+    preprocess.point_filter_num: 3
+    preprocess.scan_rate: 10
+    camera.camera_en: false
+    mapping.acc_cov: 0.1
+    mapping.gyr_cov: 0.1
+    mapping.b_acc_cov: 0.0001
+    mapping.b_gyr_cov: 0.0001
+    mapping.fov_degree: 360.0
+    mapping.det_range: 100.0
+    mapping.cube_len: 1000.0
+    mapping.extrinsic_est_en: false
+    mapping.mappingSurfLeafSize: 0.5
+    mapping.keyframeAddingDistThreshold: 0.35
+    mapping.keyframeAddingAngleThreshold: 0.15
+    mapping.extrinsic_T: [-0.011, -0.02329, 0.04412]
+    mapping.extrinsic_R: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    ikdtree.max_iteration: 3
+    ikdtree.recontructKdTree: false
+    ikdtree.kd_step: 30
+    ikdtree.filter_size_map_min: 0.5
+    loop.loopClosureEnableFlag: false
+    loop.loopClosureFrequency: 1.0
+    loop.historyKeyframeSearchRadius: 5.0
+    loop.historyKeyframeSearchTimeDiff: 15.0
+    loop.historyKeyframeSearchNum: 5
+    loop.historyKeyframeFitnessScore: 0.15
+    segment.ground_en: false
+    segment.tollerance_en: false
+    segment.z_tollerance: 2.0
+    segment.rotation_tollerance: 0.2
+    publish.path_en: true
+    publish.scan_publish_en: true
+    publish.dense_publish_en: false
+    publish.scan_bodyframe_pub_en: true
+    visualization.globalMapVisualizationSearchRadius: 100.0
+    visualization.globalMapVisualizationPoseDensity: 0.3
+    visualization.globalMapVisualizationLeafSize: 0.2
+    visualization.visulize_IkdtreeMap: false
+    preprocess.feature_extract_enable: false
+    preprocess.time_unit: 3
+    use_sim_time: false
+    frames.map: map
+    frames.body: livox_imu_link
+    frames.tf_parent: map
+    frames.tf_child: livox_imu_link
+    publish.tf_en: true

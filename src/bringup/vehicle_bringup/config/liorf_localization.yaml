@@ -23,10 +23,7 @@
     reliability_policy: "reliability_best_effort"
 
     # Inputs and public output
-    # /lidar_points is the Hesai driver's real output
-    # (sensors/lidar/config/config.yaml: ros_send_point_cloud_topic). The old
-    # "/points_lio" came from the simulation branch and nothing on the real
-    # vehicle publishes it, so localization would have subscribed to nothing.
+    # mid360_nav_cloud converts Livox line and offset_time to ring and time.
     pointCloudTopic: "/lidar_points"
     imuTopic: "/imu/data"
     odomTopic: "/odom"
@@ -56,8 +53,8 @@
     poseCovThreshold: 25.0
 
     # Sensor model settings; verify against the real LiDAR before tuning.
-    sensor: "velodyne"
-    N_SCAN: 16
+    sensor: "livox"
+    N_SCAN: 4
     Horizon_SCAN: 1800
     downsampleRate: 1
     point_filter_num: 3

@@ -399,22 +399,22 @@ class UIFoldersHandler(Node):
                     'and cmake --build third_party/pcd2pgm/build'
                 )
             try:
-                from lio_sam.srv import SaveMap
+                from better_fastlio2.srv import SaveMap
             except ImportError as error:
-                raise RuntimeError('lio_sam is unavailable in the UI ROS environment') from error
+                raise RuntimeError('better_fastlio2 is unavailable in the UI ROS environment') from error
             if not hasattr(self, '_lio_save_client'):
-                self._lio_save_client = self.create_client(SaveMap, '/lio_sam/save_map')
+                self._lio_save_client = self.create_client(SaveMap, '/save_map')
             if not self._lio_save_client.wait_for_service(timeout_sec=0.2):
-                raise RuntimeError('/lio_sam/save_map is unavailable; start LIO-SAM mapping first')
+                raise RuntimeError('/save_map is unavailable; start Better FAST-LIO2 mapping first')
 
             os.makedirs(map_group, exist_ok=True)
             staging = os.path.join(map_group, f'.{name}.saving-{uuid.uuid4().hex}')
             request = SaveMap.Request()
             request.resolution = 0.2
-            request.destination = staging
+            request.destination = os.path.join(staging, 'cloud')
             future = self._lio_save_client.call_async(request)
             self._save_map_busy = True
-            self._pub('Saving LIO-SAM point cloud...')
+            self._pub('Saving Better FAST-LIO2 point cloud...')
 
             def finish(finished):
                 threading.Thread(
@@ -432,14 +432,11 @@ class UIFoldersHandler(Node):
         try:
             response = future.result()
             if not response.success:
-                raise RuntimeError('LIO-SAM could not save the point cloud')
-            snapshots = [entry.path for entry in os.scandir(staging) if entry.is_dir()]
-            if len(snapshots) != 1:
-                raise RuntimeError(f'Expected one LIO-SAM map in {staging}')
-            saved_dir = snapshots[0]
+                raise RuntimeError('Better FAST-LIO2 could not save the point cloud')
+            saved_dir = os.path.join(staging, 'cloud')
             pcd = os.path.join(saved_dir, 'GlobalMap.pcd')
             if not os.path.isfile(pcd):
-                raise RuntimeError(f'LIO-SAM did not create {pcd}')
+                raise RuntimeError(f'Better FAST-LIO2 did not create {pcd}')
 
             prefix = os.path.join(staging, name)
             result = subprocess.run(

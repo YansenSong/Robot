@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# Convert a LIO-SAM GlobalMap.pcd into map.pgm + map.yaml.
+# Convert a Better FAST-LIO2 GlobalMap.pcd into map.pgm + map.yaml.
 #
-# LIO-SAM's save_map service appends its own timestamp directory, so the input
-# here is normally the timestamped directory it just created:
-#
-#   ros2 service call /lio_sam/save_map lio_sam/srv/SaveMap \
-#     "{resolution: 0.2, destination: ${PROJECT_DIR}/maps}"
-#   bash scripts/pcd_to_map.sh maps/20261016_231500
-#
+# /save_map writes directly into the requested directory.
 # Usage: bash scripts/pcd_to_map.sh <maps/relative-directory>
 
 set -euo pipefail
@@ -37,9 +31,7 @@ fi
 MAP_DIR="$(realpath -m "$PROJECT_DIR/$1")"
 if [[ "$MAP_DIR" != "$MAPS_DIR"/* || ! -f "$MAP_DIR/GlobalMap.pcd" ]]; then
   echo "No GlobalMap.pcd found at $MAP_DIR/GlobalMap.pcd" >&2
-  echo "Save a LIO-SAM map first, then pass the timestamped directory it created:" >&2
-  echo "  ros2 service call /lio_sam/save_map lio_sam/srv/SaveMap \\" >&2
-  echo "    \"{resolution: 0.2, destination: ${MAPS_DIR}}\"" >&2
+  echo "Save to a new directory with /save_map (better_fastlio2/srv/SaveMap) first." >&2
   exit 1
 fi
 

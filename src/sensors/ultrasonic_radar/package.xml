@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>s21c_ultrasonic</name>
+  <version>0.1.0</version>
+  <description>ROS 2 serial reader for the WHEELTEC S21C six-channel ultrasonic firmware.</description>
+  <maintainer email="young@example.invalid">young</maintainer>
+  <license>UNLICENSED</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
