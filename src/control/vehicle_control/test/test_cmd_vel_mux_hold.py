@@ -90,6 +90,35 @@ class FakeMux(MODULE.CmdVelMux):
 
 
 class MissionHoldTest(unittest.TestCase):
+    def test_remote_requires_hold_and_stops_without_falling_back(self):
+        mux = FakeMux()
+        mux.remote_token = None
+        mux.ready_pub = FakePublisher()
+        mux.area_rules_required = False
+        packet = {"token": "t", "linear": 0., "angular": 0., "until": time.time() + 0.15}
+        mux.remote_callback(String(data=json.dumps(packet)))
+        self.assertIsNone(mux.remote_token)
+        mux.mission_hold_callback(Bool(data=True))
+        mux.remote_callback(String(data=json.dumps(packet)))
+        self.assertEqual(mux.ready_pub.messages[-1].data, "t")
+        mux.mission_hold_callback(Bool(data=False))
+        mux.remote_callback(String(data=json.dumps(dict(packet, linear=0.2))))
+        mux.timer_callback()
+        self.assertEqual(mux.pub.messages[-1].twist.linear.x, 0.2)
+        mux.stop_requested = True
+        mux.timer_callback()
+        self.assertEqual(mux.pub.messages[-1].twist.linear.x, 0.)
+        mux.stop_requested = False
+        other = Twist()
+        other.linear.x = 0.5
+        mux.neupan_callback(other)
+        mux.remote_until = 0
+        mux.timer_callback()
+        self.assertEqual(mux.pub.messages[-1].twist.linear.x, 0.)
+        mux.remote_callback(String(data=json.dumps({"close": "t"})))
+        self.assertTrue(mux.mission_hold_requested)
+
+
     def test_differential_rotation_survives_mux_with_zero_linear_velocity(self):
         mux = FakeMux()
         mux.area_rules_required = False

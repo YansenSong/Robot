@@ -31,6 +31,7 @@ class Telemetry:
         self.battery = None
         self.velocity = None
         self.robot_status = None
+        self.work_mode = "auto"
         self.transform_stamp = None
         self.pose_received = None
         self.map_identity = None
@@ -131,7 +132,7 @@ class Telemetry:
             value = battery.get(source)
             if finite(value):
                 power[field] = sign * value
-        return {"work_mode": "auto", "robot_status": status, "battery": power,
+        return {"work_mode": self.work_mode, "robot_status": status, "battery": power,
                 "modules": [{"module_id": "communication", "status": "normal", "error_code": 0}]}
 
     def map_info(self, files):

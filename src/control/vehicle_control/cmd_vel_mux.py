@@ -101,6 +101,10 @@ class CmdVelMux(Node):
         self.stop_requested = bool(self.software_stop_state['active'])
         self.last_stop_state_publish = 0.0
         self.mission_hold_requested = False
+        self.remote_token = None
+        if os.getenv("RCS_REMOTE_ENABLED") == "1":
+            self.ready_pub = self.create_publisher(String, "/rcs/velocity/ready", 1)
+            self.create_subscription(String, "/rcs/velocity", self.remote_callback, 1)
         self.declare_parameter('area_rules_required', False)
         self.declare_parameter('area_control_timeout', 0.5)
         self.area_rules_required = bool(self.get_parameter('area_rules_required').value)
@@ -314,6 +318,33 @@ class CmdVelMux(Node):
         state['physical_estop'] = {'available': False, 'active': None}
         self.software_stop_state_pub.publish(String(data=json.dumps(state, sort_keys=True)))
 
+    def remote_callback(self, msg: String):
+        try:
+            packet = json.loads(msg.data)
+            if self.remote_token and packet.get("close") == self.remote_token:
+                self.mission_hold_requested = True
+                self.remote_token = None
+                self.manual_msg = self.neupan_msg = None
+                return
+            token = packet["token"]
+            seconds = packet["until"] - time.time()
+            linear, angular = packet["linear"], packet["angular"]
+            if (not isinstance(token, str) or not token or not 0 < seconds <= 0.16
+                    or not all(type(v) in (int, float) and math.isfinite(v) for v in (linear, angular))
+                    or abs(linear) > 0.5 or abs(angular) > 1):
+                return
+            if token != self.remote_token and (not self.mission_hold_requested or linear or angular):
+                return
+            self.remote_token = token
+            self.remote_until = time.monotonic() + seconds
+            self.remote_msg = Twist()
+            self.remote_msg.linear.x = float(linear)
+            self.remote_msg.angular.z = float(angular)
+            if self.mission_hold_requested:
+                self.ready_pub.publish(String(data=token))
+        except (TypeError, ValueError, KeyError, AttributeError, OverflowError):
+            return
+
     def mission_hold_callback(self, msg: Bool):
         self.mission_hold_requested = bool(msg.data)
 
@@ -364,7 +395,14 @@ class CmdVelMux(Node):
                 and time.monotonic() - self.manual_received_at
                 <= self.manual_cmd_timeout
             )
-            if manual_is_fresh:
+            if getattr(self, "remote_token", None):
+                if time.monotonic() < self.remote_until:
+                    twist = self.remote_msg
+                    source = 'remote'
+                else:
+                    twist = Twist()
+                    source = 'stop'
+            elif manual_is_fresh:
                 twist = self.manual_msg
                 source = 'manual'
             elif (
@@ -388,7 +426,7 @@ class CmdVelMux(Node):
         # Keep the original autonomous limits independent of keyboard driving.
         twist = copy.deepcopy(twist)
         forward, reverse, limit = self.max_linear_speed, self.max_reverse_speed, self.max_angular_speed
-        if source == 'manual':
+        if source in ('manual', 'remote'):
             forward, reverse, limit = self.manual_limits
         twist.linear.x = max(-reverse, min(forward, twist.linear.x))
         twist.angular.z = max(-limit, min(limit, twist.angular.z))

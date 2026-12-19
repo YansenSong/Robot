@@ -49,7 +49,14 @@ def navigation_command(message, key, active_map):
         map_fields = (active_map.get("map_id"), active_map.get("map_version"))
         if not all(map_fields):
             raise Rejection(1008, "verified active map is unavailable")
+    for action, step in zip(actions, steps):
+        if action.get("on_failure") == "skip":
+            if standalone:
+                raise Rejection(1005, "skip requires a composite task")
+            step["on_failure"] = "skip"
     return {
+        "priority": task["priority"],
+        "chain_id": identifier(task["chain_id"], "chain_id") if "chain_id" in task else None,
         "command": "start_inline",
         "request_id": key,
         "origin_request_id": key,
@@ -69,8 +76,8 @@ def navigation_step(action):
     kind = action.get("action_type")
     params = action["params"]
     action_id = identifier(action.get("action_id"), "action_id")
-    if action.get("on_failure", "stop") != "stop":
-        raise Rejection(1005, "only on_failure=stop is supported")
+    if action.get("on_failure", "stop") not in ("stop", "skip"):
+        raise Rejection(1005, "invalid on_failure")
     if kind == "wait":
         duration = params.get("duration")
         if params.get("mode") != "duration" or type(duration) is not int or not 1 <= duration <= 86400:
@@ -103,7 +110,7 @@ def navigation_step(action):
 
 def feedback(run, task_id):
     status = run["status"].lower()
-    status = "completed" if status == "succeeded" else status
+    status = {"succeeded": "completed", "preempted": "paused"}.get(status, status)
     reason = run.get("reason", "")
     steps = run["steps"]
     completed = len(steps) if status == "completed" else run["step_index"]
@@ -133,7 +140,7 @@ def action_feedback(run, request_id, task_id, status, previously_completed):
     steps = run["steps"]
     completed = len(steps) if status == "completed" else run["step_index"]
     skipped = {event["step_index"] for event in run.get("events", [])
-               if event.get("reason") == "step skipped by operator"}
+               if event.get("reason") in ("step skipped by operator", "step skipped on failure")}
     states = [(index, "skipped" if index in skipped else "completed")
               for index in range(previously_completed, completed)]
     if completed < len(steps):
@@ -155,3 +162,22 @@ def action_feedback(run, request_id, task_id, status, previously_completed):
 
 def unix_ms(value):
     return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() * 1000)
+
+
+def remote_command(operation, data, timestamp, now):
+    session = identifier(data.get("session_id"), "session_id")
+    if operation not in ("enter", "drive", "exit"):
+        raise Rejection(1004, "invalid remote operation")
+    command = {"operation": operation, "session_id": session}
+    if operation == "drive":
+        seq = data.get("seq")
+        if type(seq) is not int or seq < 0:
+            raise Rejection(4404, "invalid sequence")
+        timeout, linear, angular = (data.get(k) for k in ("timeout", "linear_velocity", "angular_velocity"))
+        if (not all(type(v) in (int, float) and math.isfinite(v) for v in (timeout, linear, angular))
+                or not 0 < timeout <= 1 or abs(linear) > 0.5 or abs(angular) > 1):
+            raise Rejection(1005, "invalid remote velocity or timeout")
+        if timestamp > now + 100 or timestamp + int(timeout * 1000) <= now:
+            raise Rejection(4403, "expired remote drive")
+        command.update(seq=seq, timeout=timeout, linear_velocity=linear, angular_velocity=angular)
+    return command

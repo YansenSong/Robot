@@ -55,7 +55,7 @@ The bridge implements these RCS operations:
 | Direction | Operations | Behavior |
 | --- | --- | --- |
 | RCS to robot | `execute.execute_task`, `execute.execute_action` | Sequences or individual `navigate` and timed `wait` actions |
-| RCS to robot | `control.pause`, `control.resume`, `control.cancel` | Pause and resume the active mission through existing motion guards. Cancel takes an RCS `task_id` and applies to the entire active task. |
+| RCS to robot | `control.pause`, `control.resume`, `control.cancel` | Pause or resume the active mission, or cancel one active or queued task by RCS `task_id`. |
 | RCS to robot | `config.map_activate` | Confirms an already active, verified 2D/3D map version. Requests for another version fail until it is activated by navigation bringup. |
 | Robot to RCS | `ack.command_ack`, `feedback.task_status`, `feedback.task_progress`, `feedback.task_result`, `feedback.action_feedback`, `feedback.control_result`, `feedback.map_result` | Actions sent through `execute_action` return action feedback with the original request ID. |
 | Robot to RCS | `report.heartbeat`, `report.device_status`, `report.pose`, `report.map_info` | Live reports use QoS 0. Heartbeat and device status run every five seconds. Pose runs every second, and active map metadata is sent on change and every 15 seconds. |
@@ -68,8 +68,54 @@ action IDs within each task. A navigation goal uses
 `params.pose.{x,y,yaw}` (metres and radians). Navigation timeout is optional
 and defaults to 600000 ms. A timed wait uses
 `params: {"mode":"duration","duration":3}` in seconds.
-The pilot uses the vehicle speed profile and stops the task on action failure.
-A busy robot rejects additional execute requests.
+The vehicle speed profile applies. Navigation failures and timeouts stop the
+task by default. Composite actions can opt into `on_failure=skip`. Motion and
+map guards still take precedence.
+
+### Scheduling and takeover
+
+The mission database migrates to schema 7. Queue order is FIFO within a
+`chain_id`. Among chain heads and independent tasks, priority 1 wins over
+2 through 5, with FIFO ties. Higher priority RCS work can interrupt a running
+RCS task. Dispatch resumes the interrupted waypoint or remaining wait time.
+Local missions and explicitly paused tasks cannot be preempted. Use
+`control.terminate` with `chain_id` to cancel all outstanding members.
+After a restart, resume or cancel recovered work explicitly.
+
+Remote control is disabled by default. Set `RCS_REMOTE_ENABLED=1` for all
+three processes (bridge, mission manager and cmd_vel_mux) on a trusted ROS
+network with restricted MQTT access. Use a fresh `session_id` for each
+`remote.enter`. Takeover cancels active and queued missions. Wait for
+`feedback.remote_status` with `active` before sending `remote.drive`.
+Send increasing integer `seq`, signed `linear_velocity` (up to 0.5 m/s),
+`angular_velocity` (up to 1 rad/s), and `timeout` in seconds (0 < t <= 1).
+The first drive must arrive within 5 seconds. Send fresh commands before each
+deadline. Expiry stops and closes the session. The mux independently stops
+after at most 150 ms without a renewed velocity lease. `remote.exit` stops
+and leaves the robot held until the next mission. No cancelled task resumes.
+
+### Provider reports
+
+Publish a JSON object in `std_msgs/msg/String` on `/rcs/upstream`. Supply
+`operation` and `data` per the interface document. Use external RCS task and
+action IDs. The bridge validates required fields, selects the command, adds
+the robot ID, version, message ID and timestamp, and queues the MQTT packet.
+For example:
+
+```json
+{"operation":"perception_result","data":{"result_id":"r1","task_id":"t1","action_id":"a1","point_id":"p1","target_type":"fire_extinguisher","check_type":"existence","expected_result":{"exists":true},"observed_result":{"exists":true},"judgment":"normal","sample_time":1795661301000}}
+```
+
+Supported operations are `perception_result`, `sensor_data`, `file_upload`,
+`risk_alarm`, `device_alarm`, `risk_recheck`, `action_feedback`,
+`risk_config_result`, `voice_request`, `business_query` and `task_request`.
+Providers own acquisition, interpretation, file transfers and policy execution.
+The bridge stores risk alarms by event ID and sequence. `control.risk_close`
+records the closure, returns `feedback.risk_close_result` and publishes the
+close data to `/rcs/risks/closed` for external follow-up providers. It does
+not release motion holds. There is no local autonomous recheck planner.
+
+### Telemetry
 
 Position comes from fresh `map → base_link` TF on a verified map. The sample
 time is the UTC time the bridge observed the transform. Fresh body-frame

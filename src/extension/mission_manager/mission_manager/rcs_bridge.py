@@ -17,9 +17,10 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
 from .rcs_protocol import (
-    Rejection, action_feedback, feedback, identifier, navigation_command, validate_envelope,
+    Rejection, action_feedback, feedback, identifier, navigation_command, remote_command, validate_envelope,
 )
 from .rcs_telemetry import Telemetry
+from .rcs_upstream import close_risk, normalize, record_alarm
 
 
 def encode(value):
@@ -42,6 +43,11 @@ class RcsBridge(Node):
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
+        self.init_tables()
+        self.telemetry = Telemetry(self)
+        self.setup_transport()
+
+    def init_tables(self):
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS requests (
                 key TEXT PRIMARY KEY, message_id TEXT NOT NULL, body TEXT NOT NULL,
@@ -49,11 +55,21 @@ class RcsBridge(Node):
                 snapshot TEXT, finished INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS requests_task ON requests(task_id);
+            CREATE TABLE IF NOT EXISTS remote_sessions (
+                session_id TEXT PRIMARY KEY, enter_id TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS risks (
+                event_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, body TEXT NOT NULL,
+                closed_at INTEGER, reason TEXT
+            );
             CREATE TABLE IF NOT EXISTS outbox (
                 id INTEGER PRIMARY KEY, payload TEXT NOT NULL
             );
         """)
-        self.telemetry = Telemetry(self)
+
+    def setup_transport(self):
+        self.create_subscription(String, "/rcs/upstream", self.on_provider, 100)
+        self.closed_pub = self.create_publisher(String, "/rcs/risks/closed", 10)
         self.map_files = {}
         catalog_path = os.getenv("RCS_MAP_FILE_CATALOG")
         if catalog_path:
@@ -82,7 +98,7 @@ class RcsBridge(Node):
         self.client.connect_async(os.getenv("RCS_MQTT_HOST", "127.0.0.1"),
                                   int(os.getenv("RCS_MQTT_PORT", "8883" if ca_file else "1883")))
         self.client.loop_start()
-        self.create_timer(0.1, self.pump)
+        self.create_timer(0.05, self.pump)
         self.create_timer(1.0, self.report_location)
         self.create_timer(5.0, self.report_health)
 
@@ -106,6 +122,19 @@ class RcsBridge(Node):
             "robot_id": self.robot_id, "timestamp": time.time_ns() // 1_000_000,
             "command": command, "operation": operation, "data": data,
         })
+
+    def on_provider(self, message):
+        try:
+            packet = json.loads(message.data)
+            operation = packet["operation"]
+            command, data = normalize(operation, packet["data"])
+            with self.db:
+                if operation == "risk_alarm" and not record_alarm(self.db, data):
+                    return
+                self.queue_reply(command, operation, data)
+        except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
+            self.get_logger().warning(f"Invalid provider report: {exc}")
+
     def queue_reply(self, command, operation, data):
         payload = self.envelope(command, operation, data)
         self.db.execute("INSERT INTO outbox(payload) VALUES (?)", (payload,))
@@ -173,13 +202,39 @@ class RcsBridge(Node):
             if expires <= now or message["timestamp"] > now + 5000:
                 raise Rejection(1010, "request timestamp outside the acceptance window")
             command["expires_at_ms"] = min(expires, now + 30000)
+            if command["command"] == "remote_inline":
+                command["expires_at_ms"] = min(now, message["timestamp"]) + int(
+                    command.get("timeout", 2) * 1000)
+            if command["expires_at_ms"] <= now:
+                raise Rejection(4403, "remote command expired")
+            if command["command"] == "remote_inline" and command["operation"] == "enter":
+                if not self.db.execute("INSERT OR IGNORE INTO remote_sessions VALUES (?,?)",
+                                       (command["session_id"], request_id)).rowcount:
+                    raise Rejection(4402, "session_id already used")
             self.db.execute(
                 "INSERT INTO requests(key, message_id, body, command, task_id) VALUES (?, ?, ?, ?, ?)",
                 (key, request_id, body, encode(command), task_id),
             )
+            if command["command"] != "risk_close":
+                # Forward in arrival order, including tasks preceding a takeover.
+                self.db.commit()
+                self.command_pub.publish(String(data=encode(command)))
+            else:
+                code, error = close_risk(self.db, message["data"])
+                ack = self.ack(request_id)
+                result = self.queue_reply("feedback", "risk_close_result", {
+                    "request_id": request_id, "event_id": command["event_id"],
+                    "result": "failed" if code else "success", "error_code": code,
+                    **({"error_message": error} if code else {}),
+                })
+                self.db.execute("UPDATE requests SET ack=?, snapshot=?, finished=1 WHERE key=?",
+                                (ack, encode({"result_payload": result}), key))
+                if not code:
+                    self.db.commit()
+                    self.closed_pub.publish(String(data=encode(message["data"])))
         except Rejection as exc:
             self.ack(request_id, exc.code, str(exc))
-        except (ValueError, OverflowError, RecursionError):
+        except (ValueError, TypeError, OverflowError, RecursionError):
             self.ack(request_id, 1005, "invalid JSON values")
 
     def task_request(self, task_id):
@@ -190,12 +245,24 @@ class RcsBridge(Node):
 
     def dispatch(self, message, key):
         category, operation, data = (message.get(name) for name in ("command", "operation", "data"))
+        if category == "remote":
+            if os.getenv("RCS_REMOTE_ENABLED") != "1":
+                raise Rejection(1008, "remote disabled")
+            fields = remote_command(operation, data, message["timestamp"], time.time_ns() // 1_000_000)
+            return {"command": "remote_inline", "request_id": key, **fields}
         if category == "execute":
             return navigation_command(message, key, self.telemetry.active_map())
+        if category == "control" and operation == "risk_close":
+            if (type(data.get("close_time")) is not int or not 0 <= data["close_time"] < 2**63
+                    or not isinstance(data.get("reason", ""), str)):
+                raise Rejection(1005, "invalid closure time or reason")
+            return {"command": "risk_close", "event_id": identifier(data.get("event_id"), "event_id")}
         if category == "control":
-            if operation not in ("pause", "resume", "cancel"):
+            if operation not in ("pause", "resume", "cancel", "terminate"):
                 raise Rejection(1004, "unsupported control operation")
             command = {"command": "control_inline", "request_id": key, "control_type": operation}
+            if operation == "terminate":
+                command["chain_id"] = identifier(data.get("chain_id"), "chain_id")
             if operation == "cancel":
                 task_id = identifier(data.get("task_id"), "task_id")
                 if "action_id" in data or "step_id" in data:
@@ -218,6 +285,9 @@ class RcsBridge(Node):
     def on_ack(self, message):
         data = json.loads(message.data)
         with self.db:
+            if "remote_event" in data:
+                self.queue_reply("feedback", "remote_status", data["remote_event"])
+                return
             row = self.db.execute("SELECT * FROM requests WHERE key=? AND ack IS NULL",
                                   (data.get("request_id"),)).fetchone()
             if data.get("rcs_run"):
@@ -231,6 +301,7 @@ class RcsBridge(Node):
             code = 0 if data.get("ok") else codes.get(error, 1008)
             if data.get("status") == "unknown":
                 code = 1099
+            code = data.get("error_code", code)
             self.record_ack(row, code, error)
             command = json.loads(row["command"])
             if command["command"] == "start_inline":
@@ -239,7 +310,15 @@ class RcsBridge(Node):
                       "result": "failed" if code else "success"}
             if code:
                 fields["error_message"] = error
-            if command["command"] == "control_inline":
+            if command["command"] == "remote_inline":
+                if command["operation"] == "drive" and not code:
+                    self.db.execute("UPDATE requests SET finished=1 WHERE key=?", (row["key"],))
+                    return
+                fields.pop("result")
+                fields.update(session_id=command["session_id"], status="failed" if code else
+                              "closed" if command["operation"] == "exit" else "active")
+                operation = "remote_status"
+            elif command["command"] == "control_inline":
                 fields.update(control_type=command["control_type"],
                               robot_status=data.get("robot_status") or
                               self.telemetry.fresh(self.telemetry.robot_status, 5) or "fault")
@@ -259,6 +338,7 @@ class RcsBridge(Node):
 
     def on_state(self, message):
         state = json.loads(message.data)
+        self.telemetry.work_mode = state.get("work_mode", "auto")
         if state.get("robot_status"):
             self.telemetry.robot_status = (state["robot_status"], time.monotonic())
         run = state.get("run")

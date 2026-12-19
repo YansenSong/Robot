@@ -18,6 +18,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, String
 
+from .rcs_protocol import Rejection, remote_command
 from .store import MissionStore, utc_now
 from .scheduler import next_run_at, parse_utc
 
@@ -148,6 +149,8 @@ class MissionManager(Node):
         self.robot_id = os.environ.get("ROBOT_ID", "robot-001")
         self.store = MissionStore(self.get_parameter("database_path").value, self.robot_id)
         self.run = self.store.latest_run()
+        self.remote = None
+        self.queue_locked = bool(self.store.waiting_runs())
         self.active_request_id = None
         self.navigation_execution_id = None
         self.pose = None
@@ -221,14 +224,19 @@ class MissionManager(Node):
         self.create_subscription(Odometry, "/liorf_localization/mapping/odometry", self.on_odom, 10)
         self.create_subscription(Odometry, "/odometry/filtered", self.on_ekf_odom, 10)
         self.create_timer(0.2, self.tick)
+        self.create_timer(0.2, self.dispatch_waiting)
+        self.remote_pub = self.create_publisher(String, "/rcs/velocity", 1)
+        self.create_subscription(String, "/rcs/velocity/ready", self.remote_ready, 1)
+        self.provider_pub = self.create_publisher(String, "/rcs/upstream", 20)
+        self.create_timer(0.05, self.remote_tick)
         self.create_timer(2.0, self.publish_state)
         self.create_timer(5.0, self.publish_outbox)
         self.create_timer(2.0, self.publish_heartbeat)
         self.store.recover_claimed_schedules(self.robot_id)
         self.create_timer(1.0, self.scheduler_tick)
-        if self.run and (self.run["status"] in ACTIVE or self.run["hold_active"]):
+        if self.queue_locked or (self.run and (self.run["status"] in ACTIVE or self.run["hold_active"])):
             self._stop_motion()
-            if self.run["status"] == "RUNNING":
+            if self.run and self.run["status"] == "RUNNING":
                 self._transition("PAUSED", "mission manager restarted; resume required")
         self.publish_heartbeat()
         self.publish_state()
@@ -307,7 +315,27 @@ class MissionManager(Node):
                 self.fault_candidates[item.name] = (level, item.message, now)
                 continue
             if now - candidate[2] >= 3:
-                self.store.observe_fault(item.name, level, item.message)
+                event_id = self.store.observe_fault(item.name, level, item.message)
+                if event_id:
+                    self.report_diagnostic(event_id, item, level)
+
+    def report_diagnostic(self, event_id, item, level):
+        name = item.name.lower()
+        for fragment, module, code in (
+                ("localization", "navigation", 2102), ("navigation", "navigation", 2105),
+                ("chassis", "chassis", 2202), ("battery", "battery", 2803),
+                ("lidar", "lidar", 2502), ("communication", "communication", 2702)):
+            if fragment in name:
+                alarm = {"event_id": event_id, "module_id": module, "error_code": code,
+                         "fault_level": "warning" if level == 1 else "error",
+                         "error_message": f"{item.name}: {item.message}",
+                         "occur_time": time.time_ns() // 1_000_000}
+                if self.run and self.run.get("priority") and self.run["status"] in ACTIVE:
+                    if self.run["mission_id"] != self.run["origin_request_id"]:
+                        alarm["task_id"] = self.run["mission_id"]
+                    alarm["action_id"] = self.run["steps"][self.run["step_index"]]["id"]
+                self.provider_pub.publish(String(data=json.dumps({"operation": "device_alarm", "data": alarm})))
+                return
 
     def _stop_motion(self):
         self.hold_pub.publish(Bool(data=True))
@@ -483,7 +511,7 @@ class MissionManager(Node):
         provider = self.inspection_provider_snapshot()
         payload = {"schema_version": 1, "online": True, "server_time": utc_now(),
                    "missions": self.store.missions(), "run": run,
-                   "robot_status": self.robot_status(),
+                   "robot_status": self.robot_status(), "work_mode": "remote" if self.remote else "auto",
                    "inspection_provider": provider,
                    "event_sync": self.store.outbox_status(),
                    "history": history, "schedules": self.store.schedules(self.robot_id),
@@ -581,7 +609,7 @@ class MissionManager(Node):
         return self._start_run(self.store.mission(str(mission_id)), origin_request_id)
 
     def _start_run(self, mission, origin_request_id):
-        if self.run and self.run["status"] in ACTIVE:
+        if self.remote or self.store.waiting_runs() or (self.run and self.run["status"] in ACTIVE):
             raise ValueError("a mission is already active")
         if not mission or not mission["steps"]:
             raise ValueError("mission is missing or has no steps")
@@ -619,7 +647,7 @@ class MissionManager(Node):
                 raise ValueError("command must be an object")
             request_id = command.get("request_id")
             action = command.get("command")
-            if rcs != (action in ("start_inline", "query_inline", "control_inline", "confirm_map_inline")):
+            if rcs != (action in ("start_inline", "query_inline", "control_inline", "confirm_map_inline", "remote_inline")):
                 raise ValueError("command is unavailable on this topic")
             if rcs and (not isinstance(request_id, str) or not request_id.startswith("rcs:")
                         or not REQUEST_ID_RE.fullmatch(request_id)):
@@ -643,6 +671,8 @@ class MissionManager(Node):
                         if recovered:
                             ack = {"request_id": request_id, "ok": True,
                                    "task_id": recovered["task_id"]}
+                    if ack is None and self.remote and request_id == self.remote["request_id"]:
+                        return
                     if ack is None:
                         ack = {
                             "request_id": request_id, "ok": False,
@@ -659,6 +689,8 @@ class MissionManager(Node):
             if rcs:
                 expires_at = command.get("expires_at_ms")
                 if type(expires_at) is not int or time.time_ns() // 1_000_000 >= expires_at:
+                    if action == "remote_inline":
+                        raise Rejection(4403, "remote command expired")
                     raise ValueError("inline submission expired")
             if action in {"start", "resume", "retry", "skip", "release_hold"}:
                 block_reason = self.motion_guard_block_reason()
@@ -685,7 +717,9 @@ class MissionManager(Node):
                 if origin_request_id != request_id:
                     raise ValueError("inline submission origin must match request_id")
                 mission = validated_mission(command.get("mission"))
-                self._start_run(mission, origin_request_id)
+                submitted_id = self.submit_inline(command, mission)
+            elif action == "remote_inline":
+                self.handle_remote(command)
             elif action == "control_inline":
                 self._control_inline(command)
             elif action == "confirm_map_inline":
@@ -726,7 +760,8 @@ class MissionManager(Node):
                 self._control(action, command)
             elif action != "query":
                 raise ValueError("unknown command")
-            self.publish_state()
+            if not (action == "remote_inline" and command.get("operation") == "drive"):
+                self.publish_state()
             ack = {
                 "request_id": request_id,
                 "origin_request_id": origin_request_id,
@@ -735,15 +770,19 @@ class MissionManager(Node):
             if rcs:
                 ack["robot_status"] = self.robot_status()
             if action in ("start", "start_inline"):
-                ack["task_id"] = self.run["task_id"]
+                ack["task_id"] = submitted_id if action == "start_inline" else self.run["task_id"]
             if action == "schedule.save":
                 ack["schedule_id"] = command["_schedule_id"]
+            if action == "remote_inline" and command["operation"] == "enter":
+                return  # Acknowledge only after the mux confirms exclusive control.
             if reserved_request_id:
                 self.store.finish_command(reserved_request_id, ack)
             ack_pub.publish(String(data=json.dumps(ack)))
         except (ValueError, TypeError, KeyError, OverflowError, json.JSONDecodeError) as exc:
             ack = {"request_id": request_id, "origin_request_id": origin_request_id,
                    "ok": False, "error": str(exc)}
+            if isinstance(exc, Rejection):
+                ack["error_code"] = exc.code
             if rcs:
                 ack["robot_status"] = self.robot_status()
             if reserved_request_id:
@@ -752,21 +791,175 @@ class MissionManager(Node):
         finally:
             self.active_request_id = None
 
+    def handle_remote(self, command):
+        if os.getenv("RCS_REMOTE_ENABLED") != "1":
+            raise ValueError("remote disabled")
+        op, session = command["operation"], command["session_id"]
+        now = time.monotonic()
+        ms = time.time_ns() // 1_000_000
+        remote_command(op, command, ms, ms)
+        if op == "enter":
+            if self.remote:
+                raise Rejection(4402, "session already active")
+            if not self.remote_pub.get_subscription_count() or self.motion_guard_block_reason():
+                raise ValueError("velocity mux unavailable or motion blocked")
+            if self.store.waiting_runs() or (self.run and self.run["status"] in ACTIVE):
+                self.cancel_matching(lambda row: True, "remote takeover")
+            self._stop_motion()
+            self.remote = dict(session_id=session, seq=-1, deadline=now+5, ready=False,
+                               request_id=command["request_id"],
+                               linear=0, angular=0, token=str(uuid.uuid4()))
+            self.remote_tick()
+            return
+        if not self.remote or session != self.remote["session_id"]:
+            raise Rejection(4401, "unknown session")
+        if op == "exit":
+            self.end_remote()
+            return
+        if command["seq"] <= self.remote["seq"]:
+            raise Rejection(4404, "stale sequence")
+        if not self.remote["ready"]:
+            raise ValueError("remote not ready")
+        if self.motion_guard_block_reason():
+            self.end_remote(1008)
+            raise ValueError("motion blocked")
+        remaining = (command["expires_at_ms"] - ms) / 1000
+        if remaining <= 0 or remaining > command["timeout"] or now >= self.remote["deadline"]:
+            raise Rejection(4403, "expired drive")
+        self.remote.update(seq=command["seq"], linear=command["linear_velocity"],
+                           angular=command["angular_velocity"], deadline=now+remaining)
+        self.remote_tick()
+
+    def remote_ready(self, message):
+        if (self.remote and message.data == self.remote["token"] and not self.remote["ready"]
+                and time.monotonic() < self.remote["deadline"]):
+            if not self.motion_guard_block_reason():
+                self.remote["ready"] = True
+                self._release_motion()
+                ack = {"request_id": self.remote["request_id"], "ok": True}
+                self.store.finish_command(ack["request_id"], ack)
+                self.rcs_ack_pub.publish(String(data=json.dumps(ack)))
+
+    def remote_tick(self):
+        if not self.remote:
+            return
+        remaining = self.remote["deadline"] - time.monotonic()
+        if remaining <= 0 or not self.remote_pub.get_subscription_count() or self.motion_guard_block_reason():
+            self.end_remote(4403 if remaining <= 0 else 1008)
+            return
+        self.remote_pub.publish(String(data=json.dumps({
+            "token": self.remote["token"], "until": time.time() + min(remaining, 0.15),
+            "linear": self.remote["linear"], "angular": self.remote["angular"],
+        })))
+
+    def end_remote(self, code=0):
+        self._stop_motion()
+        self.remote_pub.publish(String(data=json.dumps({"close": self.remote["token"]})))
+        if not self.remote["ready"]:
+            ack = {"request_id": self.remote["request_id"], "ok": False,
+                   "error_code": code or 1008, "error": "remote handshake interrupted"}
+            self.store.finish_command(ack["request_id"], ack)
+            self.rcs_ack_pub.publish(String(data=json.dumps(ack)))
+        elif code:
+            self.rcs_ack_pub.publish(String(data=json.dumps({"remote_event": {
+                "session_id": self.remote["session_id"], "error_code": code,
+                "status": "timeout" if code == 4403 else "failed",
+                "error_message": "remote timeout" if code == 4403 else "motion blocked",
+            }})))
+        self.remote = None
+        self.publish_state()
+
+    def submit_inline(self, command, mission):
+        if self.queue_locked:
+            raise ValueError("resume or cancel recovered queue before submitting new tasks")
+        if self.remote or not mission["steps"]:
+            raise ValueError("remote session active or empty mission")
+        priority, chain = command.get("priority", 5), command.get("chain_id")
+        if type(priority) is not int or not 1 <= priority <= 5:
+            raise ValueError("invalid priority")
+        if chain is not None and (not isinstance(chain, str) or not chain.strip()):
+            raise ValueError("invalid chain_id")
+        reason = self.motion_guard_block_reason() or self.map_binding_block_reason(
+            mission["map_id"], mission["map_version_id"])
+        if reason:
+            raise ValueError(reason)
+        for step, raw in zip(mission["steps"], command["mission"]["steps"]):
+            if step["type"] not in ("waypoint", "wait"):
+                raise ValueError("unsupported inline action")
+            if raw.get("on_failure") == "skip":
+                step["on_failure"] = "skip"
+        task_id = str(uuid.uuid4())
+        self.store.new_run(task_id, mission, command["request_id"], self.pose, True,
+                           priority=priority, chain_id=chain, status="PENDING")
+        self.dispatch_waiting()
+        return task_id
+
+    def dispatch_waiting(self):
+        if self.remote or self.queue_locked:
+            return
+        active = self.run if self.run and self.run["status"] in ACTIVE else None
+        if active and (active["status"] == "PAUSED" or active.get("priority") is None):
+            return
+        item = self.store.next_waiting(active)
+        if not item or (active and item["priority"] >= active["priority"]):
+            return
+        run = self.store.run(item["task_id"])
+        if self.motion_guard_block_reason():
+            return
+        reason = self.map_binding_block_reason(run["map_id"], run["map_version_id"])
+        if reason:
+            self.store.update_run(run["task_id"], status="FAILED", reason=reason, event_reason=reason)
+            return
+        if active:
+            self._control("pause", {"task_id": active["task_id"]})
+            self._transition("PREEMPTED", "preempted by higher priority task")
+        self.run = run
+        self.owned_goals.clear()
+        self.rule_replan_pending_at = None
+        self._transition("RUNNING", "dispatched", hold_active=self.stop_owned)
+        self._begin_step(resume=item["status"] == "PREEMPTED")
+
+    def cancel_matching(self, matches, reason):
+        waiting = [row for row in self.store.waiting_runs() if matches(row)]
+        current = self.run and self.run["status"] in ACTIVE and matches(self.run)
+        if not waiting and not current:
+            raise ValueError("unknown or stale task_id")
+        for row in waiting:
+            self.store.update_run(row["task_id"], status="CANCELLED", reason=reason, event_reason=reason)
+        if current:
+            self._control("cancel", {"task_id": self.run["task_id"]})
+        if not self.store.waiting_runs():
+            self.queue_locked = False
+
     def _control_inline(self, command):
         action = command.get("control_type")
-        if action not in ("pause", "resume", "cancel"):
+        if action == "terminate" and command.get("chain_id"):
+            return self.cancel_matching(lambda row: row.get("chain_id") == command["chain_id"],
+                                        "chain terminated")
+        if action == "cancel" and command.get("target_origin"):
+            return self.cancel_matching(lambda row: row["origin_request_id"] == command["target_origin"],
+                                        "cancelled by RCS")
+        if action == "resume" and self.queue_locked and not (self.run and self.run["status"] in ACTIVE):
+            if self.motion_guard_block_reason():
+                raise ValueError("motion blocked")
+            self.queue_locked = False
+            self.dispatch_waiting()
+            return
+        if action not in ("pause", "resume"):
             raise ValueError("unsupported task control")
         if not self.run or self.run["status"] not in ACTIVE:
             raise ValueError("no active task")
-        if action == "cancel" and command.get("target_origin") != self.run["origin_request_id"]:
-            raise ValueError("unknown or stale task_id")
         if action == "resume":
             reason = self.motion_guard_block_reason()
             if reason:
                 raise ValueError(reason)
         self._control(action, {"task_id": self.run["task_id"]})
+        if action == "resume":
+            self.queue_locked = False
 
     def _control(self, action, command):
+        if self.remote:
+            raise ValueError("remote session active")
         if not self.run or command.get("task_id") != self.run["task_id"]:
             raise ValueError("unknown or stale task_id")
         status = self.run["status"]
@@ -785,7 +978,8 @@ class MissionManager(Node):
             self.deadline = None
             self._transition("PAUSED", "paused by operator", remaining_seconds=remaining)
         elif action == "resume" and status == "PAUSED":
-            self._release_motion()
+            if not self.run.get("priority"):
+                self._release_motion()
             self._transition("RUNNING", "resumed by operator")
             self._begin_step(resume=True)
         elif action == "cancel" and status in ACTIVE:
@@ -798,14 +992,16 @@ class MissionManager(Node):
             self.deadline = None
             self._transition("CANCELLED", "cancelled by operator")
         elif action == "retry" and status == "FAILED":
-            self._release_motion()
+            if not self.run.get("priority"):
+                self._release_motion()
             self._transition("RUNNING", "retry requested", attempt=self.run["attempt"] + 1)
             self._begin_step()
         elif action == "skip" and status in ("RUNNING", "PAUSED", "FAILED"):
             was_paused = status == "PAUSED"
             self._stop_motion()
             self.deadline = None
-            self._event("step skipped by operator")
+            automatic = command.get("automatic") and self.run.get("priority") is not None
+            self._event("step skipped on failure" if automatic else "step skipped by operator")
             if self.run["step_index"] + 1 >= len(self.run["steps"]):
                 self._transition("SUCCEEDED", "last step skipped")
             else:
@@ -813,7 +1009,8 @@ class MissionManager(Node):
                                  step_index=self.run["step_index"] + 1,
                                  remaining_seconds=0.0)
                 if not was_paused:
-                    self._release_motion()
+                    if not self.run.get("priority"):
+                        self._release_motion()
                     self._begin_step()
         elif action == "release_hold" and status in ("SUCCEEDED", "FAILED", "CANCELLED") and self.run["hold_active"]:
             self._release_motion()
@@ -861,6 +1058,8 @@ class MissionManager(Node):
         self.goal_sent_ns = None
         self._event(f"step {self.run['step_index'] + 1} started: {kind}")
         if kind == "wait":
+            if self.run.get("priority"):
+                self._stop_motion()
             seconds = self.run["remaining_seconds"] if resume else step["seconds"]
             self.deadline = time.monotonic() + seconds
             self.last_wait_persist = 0.0
@@ -880,6 +1079,8 @@ class MissionManager(Node):
             self.owned_goals.add(self._goal_key(goal))
             self.deadline = time.monotonic() + step.get("timeout_ms", NAV_TIMEOUT * 1000) / 1000
             self.goal_pub.publish(goal)
+            if self.run.get("priority"):
+                self._release_motion()
         elif kind == "inspection_action":
             step_id = step["id"]
             action_run_id = str(uuid.uuid5(uuid.NAMESPACE_URL,
@@ -952,6 +1153,16 @@ class MissionManager(Node):
                          remaining_seconds=0.0, arrival_step_index=arrival_index)
         self._begin_step()
 
+    def _fail_navigation(self, reason):
+        step = self.run["steps"][self.run["step_index"]]
+        if (step.get("on_failure") == "skip" and self.run.get("priority") is not None
+                and not self.motion_guard_block_reason()
+                and not self.map_binding_block_reason(self.run["map_id"], self.run["map_version_id"])):
+            self._event(reason)
+            self._control("skip", {"task_id": self.run["task_id"], "automatic": True})
+            return
+        self._fail(reason)
+
     def _fail(self, reason):
         self._stop_motion()
         self.deadline = None
@@ -988,6 +1199,8 @@ class MissionManager(Node):
         if time.monotonic() >= self.deadline:
             if self._kind() == "wait":
                 self._complete_step()
+            elif self._kind() == "waypoint":
+                self._fail_navigation("waypoint timed out")
             else:
                 self._fail(f"{self._kind()} timed out")
 
@@ -1036,7 +1249,7 @@ class MissionManager(Node):
             self.navigation_result = result
             self.rule_replan_pending_at = None
         elif message.state == NavigationStatus.FAILED:
-            self._fail(message.detail or "navigation failed")
+            self._fail_navigation(message.detail or "navigation failed")
 
     def on_dock(self, message):
         if not self.run or self.run["status"] != "RUNNING" or self.deadline is None or self._kind() not in ("dock", "undock"):

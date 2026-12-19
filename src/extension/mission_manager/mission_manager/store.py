@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 
 ACTIVE_STATUSES = ("RUNNING", "PAUSED")
-MISSION_SCHEMA_VERSION = 6
+MISSION_SCHEMA_VERSION = 7
 
 
 def utc_now():
@@ -169,6 +169,11 @@ class MissionStore:
                     self.db.execute("ALTER TABLE runs ADD COLUMN origin_request_id TEXT")
                 if "arrival_step_index" not in columns:
                     self.db.execute("ALTER TABLE runs ADD COLUMN arrival_step_index INTEGER NOT NULL DEFAULT -1")
+                if "priority" not in columns:
+                    self.db.execute("ALTER TABLE runs ADD COLUMN priority INTEGER")
+                if "chain_id" not in columns:
+                    self.db.execute("ALTER TABLE runs ADD COLUMN chain_id TEXT")
+                self.db.execute("CREATE INDEX IF NOT EXISTS runs_status ON runs(status)")
                 event_columns = {row["name"] for row in self.db.execute("PRAGMA table_info(run_events)")}
                 if "request_id" not in event_columns:
                     self.db.execute("ALTER TABLE run_events ADD COLUMN request_id TEXT")
@@ -240,20 +245,21 @@ class MissionStore:
                 evidence["task_id"], evidence["step_index"], evidence["attempt"], json.dumps(evidence)))
 
     def new_run(self, task_id, mission, origin_request_id=None, robot_pose=None,
-                record_start_event=False):
+                record_start_event=False, *, priority=None, chain_id=None, status="RUNNING"):
         now = utc_now()
         with self.db:
             self.db.execute(
                 """INSERT INTO runs(task_id, mission_id, mission_name, steps_json, map_id, map_version_id,
                    status, step_index, attempt, remaining_seconds,
-                   started_at, updated_at, ended_at, reason, origin_request_id)
-                   VALUES (?, ?, ?, ?, ?, ?, 'RUNNING', 0, 1, 0, ?, ?, NULL, 'task started', ?)""",
+                   started_at, updated_at, ended_at, reason, origin_request_id, priority, chain_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, 0, ?, ?, NULL, ?, ?, ?, ?)""",
                 (task_id, mission["id"], mission["name"], json.dumps(mission["steps"]), mission.get("map_id"),
-                 mission.get("map_version_id"), now, now, origin_request_id),
+                 mission.get("map_version_id"), status, now, now,
+                 "task queued" if status == "PENDING" else "task started", origin_request_id, priority, chain_id),
             )
             if record_start_event:
                 self._insert_event(
-                    task_id, "RUNNING", 0, "task started", robot_pose,
+                    task_id, status, 0, "task queued" if status == "PENDING" else "task started", robot_pose,
                     origin_request_id, event_type="task.status_changed",
                 )
         return self.run(task_id)
@@ -270,8 +276,25 @@ class MissionStore:
         return self._run(row)
 
     def latest_run(self):
-        row = self.db.execute("SELECT * FROM runs ORDER BY started_at DESC, rowid DESC LIMIT 1").fetchone()
+        row = self.db.execute("SELECT * FROM runs WHERE status NOT IN ('PENDING','PREEMPTED') ORDER BY (status IN ('RUNNING','PAUSED')) DESC, updated_at DESC, rowid DESC LIMIT 1").fetchone()
         return self._run(row)
+
+    def waiting_runs(self):
+        return [dict(row) for row in self.db.execute(
+            "SELECT task_id, origin_request_id, priority, chain_id, status FROM runs "
+            "WHERE status IN ('PENDING','PREEMPTED') ORDER BY rowid")]
+
+    def next_waiting(self, active=None):
+        # Only the oldest outstanding member of each chain is eligible.
+        blocked = {active["chain_id"]} if active and active.get("chain_id") else set()
+        eligible = []
+        for item in self.waiting_runs():
+            if item["chain_id"] in blocked:
+                continue
+            if item["chain_id"]:
+                blocked.add(item["chain_id"])
+            eligible.append(item)
+        return min(eligible, key=lambda item: item["priority"], default=None)
 
     def recent_runs(self, limit=20):
         rows = self.db.execute(

@@ -1,3 +1,4 @@
+from contextlib import closing
 import os
 import sqlite3
 import tempfile
@@ -176,7 +177,7 @@ class MissionStoreTest(unittest.TestCase):
         with patch.dict(os.environ, {"ROS_HOME": "/tmp/ros-home"}, clear=True):
             self.assertEqual(
                 mission_database_path(),
-                "/tmp/ros-home/ackermann_missions.sqlite3",
+                os.path.join("/tmp/ros-home", "ackermann_missions.sqlite3"),
             )
 
     def test_schedule_claim_is_atomic_idempotent_and_persistent(self):
@@ -244,7 +245,7 @@ class MissionStoreTest(unittest.TestCase):
             connection.close()
 
             store = MissionStore(path)
-            self.assertEqual(store.schema_version, 6)
+            self.assertEqual(store.schema_version, 7)
             self.assertEqual(store.run("task")["arrival_step_index"], -1)
             self.assertIsNone(store.mission("legacy")["map_id"])
             self.assertIsNone(store.run("task")["map_version_id"])
@@ -255,17 +256,17 @@ class MissionStoreTest(unittest.TestCase):
     def test_future_schema_is_rejected_without_rewriting_version(self):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "future.sqlite3")
-            with sqlite3.connect(path) as db:
-                db.execute("PRAGMA user_version = 7")
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("PRAGMA user_version = 8")
             with self.assertRaisesRegex(RuntimeError, "schema is newer"):
                 MissionStore(path)
-            with sqlite3.connect(path) as db:
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 7)
+            with closing(sqlite3.connect(path)) as db, db:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 8)
 
     def test_schema_migration_rolls_back_after_ddl_error(self):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "broken.sqlite3")
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db, db:
                 db.executescript("""
                     CREATE TABLE missions (
                         id TEXT PRIMARY KEY, name TEXT NOT NULL, steps_json TEXT NOT NULL,
@@ -282,7 +283,7 @@ class MissionStoreTest(unittest.TestCase):
                 """)
             with self.assertRaises(sqlite3.OperationalError):
                 MissionStore(path)
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db, db:
                 tables = {
                     row[0]
                     for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -293,7 +294,7 @@ class MissionStoreTest(unittest.TestCase):
     def test_v1_schema_adds_request_correlation_columns_and_preserves_rows(self):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "v1.sqlite3")
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db, db:
                 db.executescript("""
                     CREATE TABLE missions (
                         id TEXT PRIMARY KEY, name TEXT NOT NULL, steps_json TEXT NOT NULL,
@@ -325,7 +326,7 @@ class MissionStoreTest(unittest.TestCase):
                     PRAGMA user_version = 1;
                 """)
             store = MissionStore(path)
-            self.assertEqual(store.schema_version, 6)
+            self.assertEqual(store.schema_version, 7)
             self.assertEqual(store.run("task-1")["arrival_step_index"], -1)
             self.assertEqual(store.run("task-1")["status"], "PAUSED")
             self.assertIsNone(store.run("task-1")["origin_request_id"])
