@@ -5,6 +5,7 @@ import math
 import os
 import re
 import signal
+import sqlite3
 import time
 import uuid
 from datetime import datetime, timezone
@@ -18,8 +19,9 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, String
 
-from .rcs_protocol import Rejection, remote_command
+from robot_contracts.remote import Rejection, remote_command
 from .store import MissionStore, utc_now
+from .runtime import Runtime
 from .scheduler import next_run_at, parse_utc
 
 
@@ -147,8 +149,12 @@ class MissionManager(Node):
         default_db = mission_database_path()
         self.declare_parameter("database_path", default_db)
         self.robot_id = os.environ.get("ROBOT_ID", "robot-001")
+        self.runtime = Runtime(self)
+        self.live_faults = {}
         self.store = MissionStore(self.get_parameter("database_path").value, self.robot_id)
         self.run = self.store.latest_run()
+        self.recovered_terminal = (self.run["task_id"] if self.run and self.run["status"] not in ACTIVE
+                                   else None)
         self.remote = None
         self.queue_locked = bool(self.store.waiting_runs())
         self.active_request_id = None
@@ -202,6 +208,7 @@ class MissionManager(Node):
         self.ack_pub = self.create_publisher(String, "/mission/ack", 10)
         self.rcs_ack_pub = self.create_publisher(String, "/rcs/mission/ack", 10)
         self.outbox_pub = self.create_publisher(String, "/robot/events/outbox", 10)
+        self.log_pub = self.create_publisher(String, "/robot/log/events", 10)
         self.heartbeat_pub = self.create_publisher(String, "/robot/heartbeat", 10)
         self.goal_pub = self.create_publisher(PoseStamped, "/goal_pose", 10)
         self.hold_pub = self.create_publisher(Bool, "/mission/hold", 10)
@@ -232,7 +239,9 @@ class MissionManager(Node):
         self.create_timer(2.0, self.publish_state)
         self.create_timer(5.0, self.publish_outbox)
         self.create_timer(2.0, self.publish_heartbeat)
-        self.store.recover_claimed_schedules(self.robot_id)
+        for plan in self.store.recover_claimed_schedules(self.robot_id):
+            self.runtime.emit("schedule_unknown", schedule_id=plan["schedule_id"],
+                              scheduled_for=plan["last_run_at"], level="WARN")
         self.create_timer(1.0, self.scheduler_tick)
         if self.queue_locked or (self.run and (self.run["status"] in ACTIVE or self.run["hold_active"])):
             self._stop_motion()
@@ -241,21 +250,41 @@ class MissionManager(Node):
         self.publish_heartbeat()
         self.publish_state()
 
-    def _event(self, reason):
+    def _event(self, reason, **context):
+        if reason.startswith("step skipped"):
+            skipped = self.run.setdefault("skipped_steps", [])
+            if self.run["step_index"] not in skipped:
+                skipped.append(self.run["step_index"])
+            self.runtime.emit("action_skipped", self.run, automatic=reason == "step skipped on failure")
+        elif context.get("action_failed"):
+            self.runtime.emit("action_failed", self.run, level="ERROR")
+        elif reason.endswith(" completed"):
+            self.runtime.emit("action_completed", self.run, **context)
+        elif " started: " in reason:
+            self.runtime.emit("action_started", self.run)
         self.store.add_event(self.run["task_id"], self.run["status"],
                              self.run["step_index"], reason, self.pose,
+                             context=context,
                              request_id=(
                                  self.active_request_id
                                  or self.run.get("origin_request_id")
                              ))
 
+    def _checkpoint(self, *, event_reason=None, event_context=None, **fields):
+        current = self.run
+        now = utc_now()
+        updated = dict(current, **fields, updated_at=now)
+        if "status" in fields:
+            updated["ended_at"] = now if updated["status"] in ("SUCCEEDED", "FAILED", "CANCELLED") else None
+        self.store.checkpoint(updated, current["status"], event_reason=event_reason,
+                              event_context=event_context, event_pose=self.pose,
+                              event_request_id=self.active_request_id or current.get("origin_request_id"))
+        self.run = updated
+
     def _transition(self, status, reason, **fields):
-        self.run = self.store.update_run(
-            self.run["task_id"], status=status, reason=reason,
-            event_reason=reason, event_pose=self.pose,
-            event_request_id=(self.active_request_id or self.run.get("origin_request_id")),
-            **fields,
-        )
+        self.recovered_terminal = None
+        self._checkpoint(status=status, reason=reason, event_reason=reason, **fields)
+        self.runtime.transition(self.run, reason, fields.get("event_context"))
         self.publish_state()
 
     def publish_outbox(self):
@@ -308,6 +337,9 @@ class MissionManager(Node):
                 level = 0
             if level == 0:
                 self.fault_candidates.pop(item.name, None)
+                previous = self.live_faults.pop(item.name, None)
+                if previous:
+                    self.runtime.emit("fault_resolved", event_id=previous[1])
                 self.store.observe_fault(item.name, 0, item.message)
                 continue
             candidate = self.fault_candidates.get(item.name)
@@ -315,9 +347,14 @@ class MissionManager(Node):
                 self.fault_candidates[item.name] = (level, item.message, now)
                 continue
             if now - candidate[2] >= 3:
-                event_id = self.store.observe_fault(item.name, level, item.message)
-                if event_id:
-                    self.report_diagnostic(event_id, item, level)
+                previous = self.live_faults.get(item.name)
+                if not previous or previous[0] != level:
+                    event_id = previous[1] if previous else str(uuid.uuid4())
+                    self.live_faults[item.name] = (level, event_id)
+                    if not self.report_diagnostic(event_id, item, level):
+                        self.runtime.emit("fault_updated" if previous else "fault_raised",
+                                          event_id=event_id, level="WARN" if level == 1 else "ERROR")
+                self.store.observe_fault(item.name, level, item.message)
 
     def report_diagnostic(self, event_id, item, level):
         name = item.name.lower()
@@ -335,20 +372,20 @@ class MissionManager(Node):
                         alarm["task_id"] = self.run["mission_id"]
                     alarm["action_id"] = self.run["steps"][self.run["step_index"]]["id"]
                 self.provider_pub.publish(String(data=json.dumps({"operation": "device_alarm", "data": alarm})))
-                return
+                return True
 
     def _stop_motion(self):
         self.hold_pub.publish(Bool(data=True))
         self.stop_owned = True
         if self.run and not self.run["hold_active"]:
-            self.run = self.store.update_run(self.run["task_id"], hold_active=True)
+            self._checkpoint(hold_active=True)
 
     def _release_motion(self):
         if self.stop_owned:
             self.hold_pub.publish(Bool(data=False))
             self.stop_owned = False
             if self.run and self.run["hold_active"]:
-                self.run = self.store.update_run(self.run["task_id"], hold_active=False)
+                self._checkpoint(hold_active=False)
 
     def on_software_stop_state(self, message):
         try:
@@ -480,7 +517,7 @@ class MissionManager(Node):
     def robot_status(self):
         if (self.software_stop_state and self.software_stop_state["active"]):
             return "paused"
-        if self.store.active_critical_faults():
+        if any(level >= 2 for level, _ in self.live_faults.values()):
             return "fault"
         if (self.battery_state and self.battery_state.get("charging") is True
                 and time.monotonic() - self.battery_received_at <= 5.0):
@@ -489,7 +526,13 @@ class MissionManager(Node):
             return self.run["status"].lower()
         return "idle"
 
+    def publish_runtime(self, run):
+        if run and run["task_id"] == self.recovered_terminal:
+            run = None
+        self.runtime.publish(run, self.robot_status(), "remote" if self.remote else "auto")
+
     def publish_state(self):
+        self.publish_runtime(self.run)
         run = dict(self.run) if self.run else None
         if run:
             run["events"] = self.store.events(run["task_id"])
@@ -578,6 +621,8 @@ class MissionManager(Node):
                     self.robot_id, schedule["schedule_id"], scheduled_for,
                     "skipped", "misfire exceeded 60 seconds",
                 )
+                self.runtime.emit("schedule_skipped", schedule_id=schedule["schedule_id"],
+                                  scheduled_for=scheduled_for, level="WARN", reason="misfire")
                 self.publish_state()
                 continue
             reason = self.motion_guard_block_reason()
@@ -603,6 +648,9 @@ class MissionManager(Node):
                 self.robot_id, schedule["schedule_id"], scheduled_for,
                 status, reason, task_id,
             )
+            self.runtime.emit("schedule_" + status, self.run if task_id else None,
+                              schedule_id=schedule["schedule_id"], scheduled_for=scheduled_for,
+                              level="INFO" if status == "started" else "WARN")
             self.publish_state()
 
     def _start_mission(self, mission_id, origin_request_id=None):
@@ -628,6 +676,7 @@ class MissionManager(Node):
             str(uuid.uuid4()), mission, origin_request_id=origin_request_id,
             robot_pose=self.pose, record_start_event=True,
         )
+        self.runtime.emit("task_started", self.run)
         self._release_motion()
         self.owned_goals.clear()
         self._begin_step()
@@ -637,6 +686,7 @@ class MissionManager(Node):
         self.on_command(message, rcs=True)
 
     def on_command(self, message, *, rcs=False):
+        action = None
         ack_pub = self.rcs_ack_pub if rcs else self.ack_pub
         request_id = None
         origin_request_id = None
@@ -653,9 +703,8 @@ class MissionManager(Node):
                         or not REQUEST_ID_RE.fullmatch(request_id)):
                 raise ValueError("invalid RCS request_id")
             if action == "query_inline":
-                run = self.store.run_by_origin(request_id)
+                run = self.runtime.recent.get(request_id)
                 if run:
-                    run["events"] = self.store.events(run["task_id"], limit=500)
                     ack_pub.publish(String(data=json.dumps({
                         "request_id": request_id, "ok": True, "rcs_run": run,
                     })))
@@ -788,6 +837,16 @@ class MissionManager(Node):
             if reserved_request_id:
                 self.store.finish_command(reserved_request_id, ack)
             ack_pub.publish(String(data=json.dumps(ack)))
+            if action in ("start", "start_inline"):
+                mission = command.get("mission")
+                external = mission.get("id") if isinstance(mission, dict) else command.get("mission_id")
+                self.log_pub.publish(String(data=json.dumps({
+                    "robot_id": self.robot_id, "event": "task_rejected",
+                    "timestamp": time.time_ns() // 1_000_000, "source_event_id": str(uuid.uuid4()),
+                    "task_id": external if isinstance(external, str) else None,
+                    "chain_id": command.get("chain_id") if isinstance(command.get("chain_id"), str) else None,
+                    "error_code": ack.get("error_code"), "data": {},
+                })))
         finally:
             self.active_request_id = None
 
@@ -889,8 +948,10 @@ class MissionManager(Node):
             if raw.get("on_failure") == "skip":
                 step["on_failure"] = "skip"
         task_id = str(uuid.uuid4())
-        self.store.new_run(task_id, mission, command["request_id"], self.pose, True,
-                           priority=priority, chain_id=chain, status="PENDING")
+        queued = self.store.new_run(task_id, mission, command["request_id"], self.pose, True,
+                                    priority=priority, chain_id=chain, status="PENDING")
+        self.runtime.emit("task_queued", queued)
+        self.publish_runtime(queued)
         self.dispatch_waiting()
         return task_id
 
@@ -908,15 +969,19 @@ class MissionManager(Node):
             return
         reason = self.map_binding_block_reason(run["map_id"], run["map_version_id"])
         if reason:
-            self.store.update_run(run["task_id"], status="FAILED", reason=reason, event_reason=reason)
+            failed = self.store.update_run(run["task_id"], status="FAILED", reason=reason, event_reason=reason)
+            self.runtime.transition(failed, reason)
+            self.publish_runtime(failed)
             return
         if active:
             self._control("pause", {"task_id": active["task_id"]})
-            self._transition("PREEMPTED", "preempted by higher priority task")
+            self._transition("PREEMPTED", "preempted by higher priority task", event_context={
+                "preempting_task_id": run["mission_id"], "preempting_priority": run["priority"]})
         self.run = run
         self.owned_goals.clear()
         self.rule_replan_pending_at = None
-        self._transition("RUNNING", "dispatched", hold_active=self.stop_owned)
+        self._transition("RUNNING", "dispatched", hold_active=self.stop_owned,
+                         event_context={"resumed": item["status"] == "PREEMPTED"})
         self._begin_step(resume=item["status"] == "PREEMPTED")
 
     def cancel_matching(self, matches, reason):
@@ -925,9 +990,11 @@ class MissionManager(Node):
         if not waiting and not current:
             raise ValueError("unknown or stale task_id")
         for row in waiting:
-            self.store.update_run(row["task_id"], status="CANCELLED", reason=reason, event_reason=reason)
+            cancelled = self.store.update_run(row["task_id"], status="CANCELLED", reason=reason, event_reason=reason)
+            self.runtime.transition(cancelled, reason)
+            self.publish_runtime(cancelled)
         if current:
-            self._control("cancel", {"task_id": self.run["task_id"]})
+            self._control("cancel", {"task_id": self.run["task_id"]}, cancel_reason=reason)
         if not self.store.waiting_runs():
             self.queue_locked = False
 
@@ -957,7 +1024,7 @@ class MissionManager(Node):
         if action == "resume":
             self.queue_locked = False
 
-    def _control(self, action, command):
+    def _control(self, action, command, *, cancel_reason="cancelled by operator"):
         if self.remote:
             raise ValueError("remote session active")
         if not self.run or command.get("task_id") != self.run["task_id"]:
@@ -988,9 +1055,10 @@ class MissionManager(Node):
                 queued_result = self.store.inspection_result(self._current_action_run_id())
                 if queued_result is not None:
                     self.store.record_late_inspection_result(queued_result)
+                    self.log_inspection(queued_result, late=True)
             self._stop_motion()
             self.deadline = None
-            self._transition("CANCELLED", "cancelled by operator")
+            self._transition("CANCELLED", cancel_reason)
         elif action == "retry" and status == "FAILED":
             if not self.run.get("priority"):
                 self._release_motion()
@@ -1063,7 +1131,7 @@ class MissionManager(Node):
             seconds = self.run["remaining_seconds"] if resume else step["seconds"]
             self.deadline = time.monotonic() + seconds
             self.last_wait_persist = 0.0
-            self.run = self.store.update_run(self.run["task_id"], remaining_seconds=seconds)
+            self._checkpoint(remaining_seconds=seconds)
         elif kind in ("waypoint", "home"):
             pose = step["pose"] if kind == "waypoint" else {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}
             goal = PoseStamped()
@@ -1135,13 +1203,17 @@ class MissionManager(Node):
             if not self.navigation_result:
                 return
             # Persist the authority's observations; never rejudge navigation.
-            self.store.record_navigation_evidence({
+            evidence = {
                 **self.navigation_result,
                 "task_id": self.run["task_id"], "step_index": self.run["step_index"],
                 "attempt": self.run["attempt"], "map_id": self.run.get("map_id"),
                 "map_version_id": self.run.get("map_version_id"), "recorded_at": utc_now(),
-            })
-        self._event(f"step {self.run['step_index'] + 1} completed")
+            }
+            self.store.record_navigation_evidence(evidence)
+            self.run.setdefault("navigation_evidence", []).append(evidence)
+        self._event(f"step {self.run['step_index'] + 1} completed",
+                    duration_ms=int((time.monotonic() - self.step_started) * 1000)
+                    if self.step_started is not None else None)
         self.deadline = None
         arrival_index = (self.run["step_index"] if self._kind() == "waypoint"
                          else self.run["arrival_step_index"])
@@ -1158,7 +1230,7 @@ class MissionManager(Node):
         if (step.get("on_failure") == "skip" and self.run.get("priority") is not None
                 and not self.motion_guard_block_reason()
                 and not self.map_binding_block_reason(self.run["map_id"], self.run["map_version_id"])):
-            self._event(reason)
+            self._event(reason, action_failed=True)
             self._control("skip", {"task_id": self.run["task_id"], "automatic": True})
             return
         self._fail(reason)
@@ -1193,8 +1265,7 @@ class MissionManager(Node):
             self._complete_step()
             return
         if self._kind() == "wait" and time.monotonic() - self.last_wait_persist >= 1.0:
-            self.run = self.store.update_run(
-                self.run["task_id"], remaining_seconds=max(0.0, self.deadline - time.monotonic()))
+            self._checkpoint(remaining_seconds=max(0.0, self.deadline - time.monotonic()))
             self.last_wait_persist = time.monotonic()
         if time.monotonic() >= self.deadline:
             if self._kind() == "wait":
@@ -1476,6 +1547,7 @@ class MissionManager(Node):
             if (not self.run or self.run["status"] not in ACTIVE or expected.get("type") != "inspection_action"
                     or result.get("action_run_id") != self._current_action_run_id()):
                 self.store.record_late_inspection_result(result)
+                self.log_inspection(result, late=True)
                 return
             if (result.get("task_id") != self.run["task_id"]
                     or result.get("step_id") != expected.get("id")
@@ -1505,7 +1577,16 @@ class MissionManager(Node):
         except (ValueError, TypeError, KeyError, json.JSONDecodeError):
             return
 
+    def log_inspection(self, result, late=False):
+        self.runtime.emit("inspection_result", source=str(uuid.uuid5(
+            uuid.NAMESPACE_URL, f"{self.robot_id}:{result['action_run_id']}:{result['result_id']}:{late}")),
+            task_id=result.get("mission_id"), run_id=result.get("task_id"), action_id=result.get("step_id"),
+            result_id=result["result_id"], action_run_id=result["action_run_id"], late=late,
+            outcome=result["outcome"], source_mode=result["source_mode"],
+            level="WARN" if late or result["outcome"] == "ABNORMAL" else "INFO")
+
     def _apply_inspection_result(self, result):
+        self.log_inspection(result)
         self.store.add_inspection_result(self.run, result, self.pose)
         self.deadline = None
         if result["status"] == "SUCCEEDED":
@@ -1543,10 +1624,18 @@ def main(args=None):
     node = MissionManager()
     try:
         rclpy.spin(node)
+    except sqlite3.Error:
+        node.hold_pub.publish(Bool(data=True))
+        node.runtime.publish(None, "fault", "auto")
+        node.get_logger().error("Mission storage unavailable, motion held until recovery")
+        node.store.close()
+        Node.destroy_node(node)
+        node = None
     except KeyboardInterrupt:
         pass
     finally:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-        node.destroy_node()
+        if node is not None:
+            node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()

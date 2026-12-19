@@ -1,0 +1,14 @@
+robot_log_manager:
+  ros__parameters:
+    log_root: "/var/log/robot"
+    timezone: "Asia/Shanghai"
+    retention_days: 15
+    max_storage_gib: 10
+    min_free_gib: 1
+    max_file_size_mib: 100
+    flush_interval_sec: 1.0
+    system_interval_sec: 60
+    upload_enabled: true
+    upload_endpoint: ""
+    retry_initial_sec: 300
+    retry_max_sec: 3600

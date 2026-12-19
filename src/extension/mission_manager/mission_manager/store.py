@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 
 ACTIVE_STATUSES = ("RUNNING", "PAUSED")
-MISSION_SCHEMA_VERSION = 7
+MISSION_SCHEMA_VERSION = 8
 
 
 def utc_now():
@@ -67,18 +67,6 @@ class MissionStore:
                 task_id TEXT NOT NULL, step_index INTEGER NOT NULL, attempt INTEGER NOT NULL,
                 evidence_json TEXT NOT NULL, PRIMARY KEY(task_id, step_index, attempt)
             );
-            CREATE TABLE IF NOT EXISTS run_events (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                task_id TEXT NOT NULL,
-                timestamp TEXT NOT NULL,
-                status TEXT NOT NULL,
-                step_index INTEGER NOT NULL,
-                reason TEXT NOT NULL,
-                robot_pose_json TEXT,
-                request_id TEXT
-            );
-            CREATE INDEX IF NOT EXISTS run_events_task_id
-                ON run_events(task_id, id);
             CREATE TABLE IF NOT EXISTS schedules (
                 robot_id TEXT NOT NULL,
                 schedule_id TEXT NOT NULL,
@@ -103,20 +91,6 @@ class MissionStore:
             );
             CREATE INDEX IF NOT EXISTS schedules_due
                 ON schedules(robot_id, enabled, next_run_at);
-            CREATE TABLE IF NOT EXISTS schedule_runs (
-                robot_id TEXT NOT NULL,
-                schedule_id TEXT NOT NULL,
-                scheduled_for TEXT NOT NULL,
-                status TEXT NOT NULL,
-                attempt INTEGER NOT NULL DEFAULT 1,
-                task_id TEXT,
-                reason TEXT NOT NULL DEFAULT '',
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                PRIMARY KEY (robot_id, schedule_id, scheduled_for)
-            );
-            CREATE INDEX IF NOT EXISTS schedule_runs_history
-                ON schedule_runs(robot_id, schedule_id, scheduled_for DESC);
             CREATE TABLE IF NOT EXISTS command_results (
                 request_id TEXT PRIMARY KEY,
                 body_hash TEXT NOT NULL,
@@ -141,6 +115,16 @@ class MissionStore:
             );
             CREATE INDEX IF NOT EXISTS robot_event_outbox_pending
                 ON robot_event_outbox(robot_id, acked_at, seq);
+            CREATE INDEX IF NOT EXISTS outbox_task_lookup ON robot_event_outbox(
+                robot_id, json_extract(payload_json, '$.correlation.task_id'), seq)
+                WHERE event_type IN ('task.event', 'task.status_changed');
+            CREATE INDEX IF NOT EXISTS outbox_schedule_lookup ON robot_event_outbox(robot_id, seq)
+                WHERE event_type = 'schedule.result';
+            CREATE INDEX IF NOT EXISTS outbox_task_window ON robot_event_outbox(robot_id, seq)
+                WHERE event_type IN ('task.event', 'task.status_changed');
+            CREATE TABLE IF NOT EXISTS outbox_retention (
+                robot_id TEXT PRIMARY KEY, legacy_through INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS diagnostic_fault_states (
                 name TEXT PRIMARY KEY,
                 level INTEGER NOT NULL,
@@ -162,6 +146,9 @@ class MissionStore:
                 """
             )
             with self.db:
+                self.db.execute("""INSERT OR IGNORE INTO outbox_retention
+                                   SELECT ?,coalesce(max(seq),0) FROM robot_event_outbox WHERE robot_id=?""",
+                                (self.robot_id, self.robot_id))
                 columns = {row["name"] for row in self.db.execute("PRAGMA table_info(runs)")}
                 if "hold_active" not in columns:
                     self.db.execute("ALTER TABLE runs ADD COLUMN hold_active INTEGER NOT NULL DEFAULT 0")
@@ -174,9 +161,22 @@ class MissionStore:
                 if "chain_id" not in columns:
                     self.db.execute("ALTER TABLE runs ADD COLUMN chain_id TEXT")
                 self.db.execute("CREATE INDEX IF NOT EXISTS runs_status ON runs(status)")
-                event_columns = {row["name"] for row in self.db.execute("PRAGMA table_info(run_events)")}
-                if "request_id" not in event_columns:
-                    self.db.execute("ALTER TABLE run_events ADD COLUMN request_id TEXT")
+                # Pre-v8 tables are read-only fallback sources. Never re-enqueue legacy
+                # rows: doing so would replay already delivered events to RobotPilot.
+                tables = {r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                self.legacy_events = "run_events" in tables
+                self.legacy_schedules = "schedule_runs" in tables
+                if self.legacy_events:
+                    event_columns = {r["name"] for r in self.db.execute("PRAGMA table_info(run_events)")}
+                    if "request_id" not in event_columns:
+                        self.db.execute("ALTER TABLE run_events ADD COLUMN request_id TEXT")
+                if "skipped_json" not in columns:
+                    self.db.execute("ALTER TABLE runs ADD COLUMN skipped_json TEXT NOT NULL DEFAULT '[]'")
+                    if self.legacy_events:
+                        self.db.execute("""UPDATE runs SET skipped_json=(
+                            SELECT json_group_array(DISTINCT step_index) FROM run_events
+                            WHERE run_events.task_id=runs.task_id AND reason IN
+                            ('step skipped by operator','step skipped on failure'))""")
                 for table in ("missions", "runs"):
                     columns = {row["name"] for row in self.db.execute(f"PRAGMA table_info({table})")}
                     for column in ("map_id", "map_version_id"):
@@ -204,6 +204,7 @@ class MissionStore:
         if row is None:
             return None
         item = dict(row)
+        item["skipped_steps"] = json.loads(item.pop("skipped_json"))
         item["steps"] = json.loads(item.pop("steps_json"))
         item["navigation_evidence"] = [json.loads(entry[0]) for entry in self.db.execute(
             "SELECT evidence_json FROM navigation_evidence WHERE task_id=? ORDER BY step_index, attempt", (item["task_id"],))]
@@ -262,7 +263,13 @@ class MissionStore:
                     task_id, status, 0, "task queued" if status == "PENDING" else "task started", robot_pose,
                     origin_request_id, event_type="task.status_changed",
                 )
-        return self.run(task_id)
+        return dict(task_id=task_id, mission_id=mission["id"], mission_name=mission["name"],
+                    steps=json.loads(json.dumps(mission["steps"])), map_id=mission.get("map_id"),
+                    map_version_id=mission.get("map_version_id"), status=status, step_index=0,
+                    attempt=1, arrival_step_index=-1, remaining_seconds=0.0, started_at=now,
+                    updated_at=now, ended_at=None, hold_active=0, origin_request_id=origin_request_id,
+                    priority=priority, chain_id=chain_id, skipped_steps=[], navigation_evidence=[],
+                    reason="task queued" if status == "PENDING" else "task started")
 
     def run(self, task_id):
         row = self.db.execute("SELECT * FROM runs WHERE task_id = ?", (task_id,)).fetchone()
@@ -302,48 +309,45 @@ class MissionStore:
         )
         return [self._run(row) for row in rows]
 
+    def checkpoint(self, run, previous_status, *, event_reason=None, event_pose=None,
+                   event_request_id=None, event_context=None):
+        """Commit an executor-owned snapshot and its optional RobotPilot event."""
+        with self.db:
+            result = self.db.execute("""
+                UPDATE runs SET status=:status,step_index=:step_index,attempt=:attempt,
+                    arrival_step_index=:arrival_step_index,remaining_seconds=:remaining_seconds,
+                    updated_at=:updated_at,ended_at=:ended_at,reason=:reason,hold_active=:hold_active
+                WHERE task_id=:task_id""", run)
+            if result.rowcount != 1:
+                raise sqlite3.IntegrityError("mission checkpoint missing")
+            if event_reason is not None:
+                kind = "task.status_changed" if run["status"] != previous_status else "task.event"
+                self._insert_event(run["task_id"], run["status"], run["step_index"], event_reason,
+                                   event_pose, event_request_id, context=event_context, event_type=kind)
+
     def update_run(self, task_id, *, status=None, step_index=None, attempt=None,
                    arrival_step_index=None,
                    remaining_seconds=None, reason=None, hold_active=None,
-                   event_reason=None, event_pose=None, event_request_id=None):
+                   event_reason=None, event_pose=None, event_request_id=None, event_context=None):
         current = self.run(task_id)
         if current is None:
             raise ValueError("unknown task_id")
-        next_status = status if status is not None else current["status"]
-        next_step_index = step_index if step_index is not None else current["step_index"]
-        ended_at = utc_now() if next_status in ("SUCCEEDED", "FAILED", "CANCELLED") else None
-        with self.db:
-            self.db.execute(
-                """UPDATE runs SET status = ?, step_index = ?, attempt = ?, arrival_step_index = ?,
-                   remaining_seconds = ?, updated_at = ?, ended_at = ?, reason = ?,
-                   hold_active = ?
-                   WHERE task_id = ?""",
-                (
-                    next_status,
-                    next_step_index,
-                    attempt if attempt is not None else current["attempt"],
-                    arrival_step_index if arrival_step_index is not None else current["arrival_step_index"],
-                    remaining_seconds if remaining_seconds is not None else current["remaining_seconds"],
-                    utc_now(),
-                    ended_at,
-                    reason if reason is not None else current["reason"],
-                    int(hold_active) if hold_active is not None else current["hold_active"],
-                    task_id,
-                ),
-            )
-            if event_reason is not None:
-                self._insert_event(
-                    task_id, next_status, next_step_index, event_reason,
-                    event_pose, event_request_id,
-                    event_type="task.status_changed" if next_status != current["status"] else "task.event",
-                )
-        return self.run(task_id)
+        now = utc_now()
+        changes = dict(status=status, step_index=step_index, attempt=attempt,
+                       arrival_step_index=arrival_step_index, remaining_seconds=remaining_seconds,
+                       reason=reason, hold_active=hold_active)
+        updated = {**current, **{k: v for k, v in changes.items() if v is not None}, "updated_at": now}
+        if status is not None:
+            updated["ended_at"] = now if status in ("SUCCEEDED", "FAILED", "CANCELLED") else None
+        self.checkpoint(updated, current["status"], event_reason=event_reason, event_pose=event_pose,
+                        event_request_id=event_request_id, event_context=event_context)
+        return updated
 
     def add_event(
-        self, task_id, status, step_index, reason, robot_pose=None, request_id=None
+        self, task_id, status, step_index, reason, robot_pose=None, request_id=None, context=None
     ):
         with self.db:
-            self._insert_event(task_id, status, step_index, reason, robot_pose, request_id)
+            self._insert_event(task_id, status, step_index, reason, robot_pose, request_id, context=context)
 
     def add_inspection_result(self, run, result, robot_pose=None):
         """Persist an inspection receipt and its business event in the robot outbox."""
@@ -446,17 +450,16 @@ class MissionStore:
         return event_id
 
     def _insert_event(self, task_id, status, step_index, reason, robot_pose,
-                      request_id, *, event_type="task.event"):
-        """Write the run history and its durable outbound event in one transaction."""
+                      request_id, *, event_type="task.event", context=None):
+        """Persist once for delivery. RCS needs skip state even after delivery."""
         now = utc_now()
-        self.db.execute(
-            """INSERT INTO run_events(task_id, timestamp, status, step_index,
-               reason, robot_pose_json, request_id) VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (task_id, now, status, step_index, reason,
-             json.dumps(robot_pose) if robot_pose is not None else None, request_id),
-        )
+        if reason in ("step skipped by operator", "step skipped on failure"):
+            self.db.execute("""UPDATE runs SET skipped_json=json_insert(skipped_json,'$[#]',?)
+                               WHERE task_id=? AND NOT EXISTS
+                               (SELECT 1 FROM json_each(skipped_json) WHERE value=?)""",
+                            (step_index, task_id, step_index))
         run = self.db.execute(
-            "SELECT mission_id, map_id, map_version_id FROM runs WHERE task_id = ?",
+            "SELECT mission_id, map_id, map_version_id, attempt FROM runs WHERE task_id = ?",
             (task_id,),
         ).fetchone()
         event_id = str(uuid.uuid4())
@@ -473,7 +476,8 @@ class MissionStore:
             },
             "severity": "ERROR" if status == "FAILED" else "INFO",
             "payload": {"status": status, "step_index": step_index, "reason": reason,
-                        "robot_pose": robot_pose},
+                        "robot_pose": robot_pose, "attempt": run["attempt"] if run else None,
+                        **(context or {})},
         }
         self._write_outbox(event)
 
@@ -485,7 +489,7 @@ class MissionStore:
             """INSERT INTO robot_event_outbox
                (event_id, robot_id, source, event_type, occurred_at, payload_json,
                 schema_version, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)""",
-            (event_id, self.robot_id, event["source"], event_type, now,
+            (event_id, event["robot_id"], event["source"], event_type, now,
              json.dumps(event, separators=(",", ":"), allow_nan=False), now),
         )
         event["source_seq"] = cursor.lastrowid
@@ -615,24 +619,44 @@ class MissionStore:
                    WHERE robot_id = ? AND seq <= ? AND acked_at IS NULL""",
                 (utc_now(), self.robot_id, through_seq),
             )
+            # Only the RobotPilot ACK authorizes retirement. Retain a bounded
+            # recent UI window and never remove pre-migration or inspection IDs.
+            for condition, window in (("event_type IN ('task.event', 'task.status_changed')", 1000),
+                                      ("event_type = 'schedule.result'", 500)):
+                self.db.execute(f"""
+                    DELETE FROM robot_event_outbox WHERE seq IN (
+                        SELECT seq FROM robot_event_outbox WHERE robot_id=? AND {condition}
+                        AND acked_at IS NOT NULL AND seq<=?
+                        AND seq>(SELECT legacy_through FROM outbox_retention WHERE robot_id=?)
+                        AND seq<(SELECT seq FROM robot_event_outbox WHERE robot_id=? AND {condition}
+                                 ORDER BY seq DESC LIMIT 1 OFFSET ?)
+                        ORDER BY seq LIMIT 100
+                    )""", (self.robot_id, through_seq, self.robot_id, self.robot_id, window - 1))
 
     def events(self, task_id, limit=200):
-        rows = self.db.execute(
-            """SELECT timestamp, status, step_index, reason, robot_pose_json, request_id
-               FROM run_events WHERE task_id = ? ORDER BY id DESC LIMIT ?""",
-            (task_id, limit),
-        )
-        return [
-            {
-                "timestamp": row["timestamp"],
-                "status": row["status"],
-                "step_index": row["step_index"],
-                "reason": row["reason"],
-                "robot_pose": json.loads(row["robot_pose_json"]) if row["robot_pose_json"] else None,
-                "request_id": row["request_id"],
-            }
-            for row in reversed(list(rows))
-        ]
+        rows = self.db.execute("""
+            SELECT payload_json FROM robot_event_outbox
+            WHERE robot_id=? AND json_extract(payload_json,'$.correlation.task_id')=?
+              AND event_type IN ('task.event','task.status_changed')
+            ORDER BY seq DESC LIMIT ?""", (self.robot_id, task_id, limit))
+        history = []
+        for row in rows:
+            event = json.loads(row[0])
+            data = event["payload"]
+            history.append(dict(timestamp=event["occurred_at"], status=data["status"],
+                                step_index=data["step_index"], reason=data["reason"],
+                                robot_pose=data.get("robot_pose"),
+                                request_id=event["correlation"].get("request_id")))
+        if self.legacy_events and len(history) < limit:
+            # v7 wrote identical timestamps to both tables. Only append earlier rows.
+            before = history[-1]["timestamp"] if history else "9999"
+            for row in self.db.execute("""SELECT timestamp,status,step_index,reason,robot_pose_json,request_id
+                    FROM run_events WHERE task_id=? AND timestamp<? ORDER BY id DESC LIMIT ?""",
+                    (task_id, before, limit - len(history))):
+                item = dict(row)
+                item["robot_pose"] = json.loads(item.pop("robot_pose_json") or "null")
+                history.append(item)
+        return history[::-1]
 
     @staticmethod
     def _schedule(row):
@@ -706,64 +730,70 @@ class MissionStore:
         return [self._schedule(row) for row in rows]
 
     def claim_schedule_run(self, robot_id, schedule_id, scheduled_for, next_run_at):
-        now = utc_now()
-        self.db.execute("BEGIN IMMEDIATE")
-        current = self.schedule(robot_id, schedule_id)
-        if not current or not current["enabled"] or current["next_run_at"] != scheduled_for:
-            self.db.rollback()
-            return False
-        inserted = self.db.execute(
-            """INSERT OR IGNORE INTO schedule_runs(robot_id, schedule_id, scheduled_for,
-               status, created_at, updated_at) VALUES (?, ?, ?, 'claimed', ?, ?)""",
-            (robot_id, schedule_id, scheduled_for, now, now),
-        )
-        if inserted.rowcount != 1:
-            self.db.rollback()
-            return False
-        enabled = current["recurrence"] != "once"
-        self.db.execute(
-            """UPDATE schedules SET enabled = ?, next_run_at = ?, last_run_at = ?,
-               last_status = 'claimed', revision = revision + 1, updated_at = ?
-               WHERE robot_id = ? AND schedule_id = ?""",
-            (int(enabled), next_run_at, scheduled_for, now, robot_id, schedule_id),
-        )
-        self.db.commit()
-        return True
+        # One durable high-water mark per plan. Clock rollback must not repeat a slot.
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            current = self.schedule(robot_id, schedule_id)
+            if (not current or not current["enabled"] or current["next_run_at"] != scheduled_for
+                    or current["last_status"] == "claimed"):
+                return False
+            if current["last_run_at"] and scheduled_for <= current["last_run_at"]:
+                return False
+            self.db.execute("""
+                UPDATE schedules SET enabled=?, next_run_at=?, last_run_at=?,
+                       last_status='claimed', revision=revision+1, updated_at=?
+                WHERE robot_id=? AND schedule_id=?""",
+                (int(current["recurrence"] != "once"), next_run_at, scheduled_for,
+                 utc_now(), robot_id, schedule_id))
+            return True
 
     def finish_schedule_run(self, robot_id, schedule_id, scheduled_for, status, reason="", task_id=None):
         with self.db:
-            self.db.execute(
-                """UPDATE schedule_runs SET status = ?, reason = ?, task_id = ?, updated_at = ?
-                   WHERE robot_id = ? AND schedule_id = ? AND scheduled_for = ?
-                   AND status = 'claimed'""",
-                (status, reason, task_id, utc_now(), robot_id, schedule_id, scheduled_for),
-            )
-            self.db.execute(
-                """UPDATE schedules SET last_status = ?, updated_at = ?
-                   WHERE robot_id = ? AND schedule_id = ?""",
-                (status, utc_now(), robot_id, schedule_id),
-            )
+            self.db.execute("BEGIN IMMEDIATE")
+            current = self.schedule(robot_id, schedule_id)
+            if (not current or current["last_run_at"] != scheduled_for
+                    or current["last_status"] != "claimed"):
+                return
+            now = utc_now()
+            self.db.execute("""UPDATE schedules SET last_status=?,updated_at=?
+                               WHERE robot_id=? AND schedule_id=?""",
+                            (status, now, robot_id, schedule_id))
+            self._write_outbox({
+                "schema_version": 1, "event_id": str(uuid.uuid4()),
+                "robot_id": robot_id, "source": "mission_manager", "type": "schedule.result",
+                "occurred_at": now, "recorded_at": now,
+                "simulation": os.environ.get("ROBOT_MODE") == "simulation",
+                "severity": "INFO" if status == "started" else "WARNING",
+                "correlation": {"task_id": task_id, "mission_id": current["mission_id"]},
+                "payload": {"schedule_id": schedule_id, "scheduled_for": scheduled_for,
+                            "status": status, "reason": reason, "created_at": current["updated_at"]},
+            })
 
     def recover_claimed_schedules(self, robot_id):
-        with self.db:
-            self.db.execute(
-                """UPDATE schedule_runs SET status = 'unknown', reason = 'scheduler restarted after claim',
-                   updated_at = ? WHERE robot_id = ? AND status = 'claimed'""",
-                (utc_now(), robot_id),
-            )
+        recovered = []
+        for plan in self.schedules(robot_id):
+            if plan["last_status"] == "claimed":
+                self.finish_schedule_run(robot_id, plan["schedule_id"], plan["last_run_at"],
+                                         "unknown", "scheduler restarted after claim")
+                recovered.append(plan)
+        return recovered
 
     def schedule_history(self, robot_id, schedule_id, limit=100):
-        rows = self.db.execute(
-            """SELECT * FROM schedule_runs WHERE robot_id = ? AND schedule_id = ?
-               ORDER BY scheduled_for DESC LIMIT ?""",
-            (robot_id, schedule_id, limit),
-        )
-        return [dict(row) for row in rows]
+        return self.schedule_runs(robot_id, limit, schedule_id)
 
-    def schedule_runs(self, robot_id, limit=500):
-        rows = self.db.execute(
-            """SELECT * FROM schedule_runs WHERE robot_id = ?
-               ORDER BY scheduled_for DESC LIMIT ?""",
-            (robot_id, limit),
-        )
-        return [dict(row) for row in rows]
+    def schedule_runs(self, robot_id, limit=500, schedule_id=None):
+        rows = self.db.execute("""
+            SELECT payload_json FROM robot_event_outbox WHERE robot_id=? AND event_type='schedule.result'
+            AND (? IS NULL OR json_extract(payload_json,'$.payload.schedule_id')=?)
+            ORDER BY seq DESC LIMIT ?""", (robot_id, schedule_id, schedule_id, limit))
+        history = []
+        for row in rows:
+            event = json.loads(row[0])
+            history.append(dict(event["payload"], robot_id=robot_id, attempt=1,
+                                updated_at=event["occurred_at"], task_id=event["correlation"]["task_id"]))
+        if self.legacy_schedules and len(history) < limit:
+            history.extend(dict(row) for row in self.db.execute("""
+                SELECT * FROM schedule_runs WHERE robot_id=? AND status!='claimed'
+                AND (? IS NULL OR schedule_id=?) ORDER BY scheduled_for DESC LIMIT ?""",
+                (robot_id, schedule_id, schedule_id, limit - len(history))))
+        return history

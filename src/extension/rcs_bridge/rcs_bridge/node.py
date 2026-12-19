@@ -6,6 +6,7 @@ import os
 import sqlite3
 import time
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 from queue import Empty, Full, Queue
 from urllib.parse import urlsplit
@@ -16,11 +17,12 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
-from .rcs_protocol import (
-    Rejection, action_feedback, feedback, identifier, navigation_command, remote_command, validate_envelope,
-)
-from .rcs_telemetry import Telemetry
-from .rcs_upstream import close_risk, normalize, record_alarm
+from robot_contracts.provider import normalize
+from robot_contracts.remote import Rejection, identifier, remote_command
+
+from .protocol import action_feedback, feedback, navigation_command, validate_envelope
+from .telemetry import Telemetry
+from .upstream import close_risk, record_alarm
 
 
 def encode(value):
@@ -40,12 +42,36 @@ class RcsBridge(Node):
             raise ValueError("RCS needs distinct concrete MQTT topics")
         robot_key = hashlib.sha256(self.robot_id.encode()).hexdigest()[:16]
         path = Path(os.getenv("RCS_DATABASE_PATH", f"~/.ros/rcs_bridge_{robot_key}.sqlite3")).expanduser()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path)
-        self.db.row_factory = sqlite3.Row
-        self.init_tables()
+        self.db_path = path
+        self.db = None
+        self.live_requests = OrderedDict()
+        self.open_journal()
         self.telemetry = Telemetry(self)
         self.setup_transport()
+
+    def open_journal(self):
+        try:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            self.db = sqlite3.connect(self.db_path, timeout=0.1)
+            self.db.row_factory = sqlite3.Row
+            self.init_tables()
+        except (OSError, sqlite3.Error):
+            self.journal_failed()
+
+    def journal_failed(self):
+        if self.db is not None:
+            try:
+                self.db.close()
+            except sqlite3.Error:
+                pass
+        self.db = None
+        self.inflight = None
+        self.reopen_at = time.monotonic() + 30
+        self.get_logger().error("RCS storage unavailable: live reporting only, command execution disabled")
+
+    def direct(self, command, operation, data):
+        if self.client.is_connected():
+            self.client.publish(self.reply_topic, self.envelope(command, operation, data), qos=1)
 
     def init_tables(self):
         self.db.executescript("""
@@ -62,12 +88,16 @@ class RcsBridge(Node):
                 event_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, body TEXT NOT NULL,
                 closed_at INTEGER, reason TEXT
             );
+            CREATE TABLE IF NOT EXISTS log_receipts (
+                file_id TEXT PRIMARY KEY, checksum TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS outbox (
                 id INTEGER PRIMARY KEY, payload TEXT NOT NULL
             );
         """)
 
     def setup_transport(self):
+        self.log_ack = self.create_publisher(String, "/robot/log/upload_ack", 10)
         self.create_subscription(String, "/rcs/upstream", self.on_provider, 100)
         self.closed_pub = self.create_publisher(String, "/rcs/risks/closed", 10)
         self.map_files = {}
@@ -80,8 +110,8 @@ class RcsBridge(Node):
         self.command_pub = self.create_publisher(String, "/rcs/mission/command", 10)
         self.create_subscription(String, "/rcs/mission/ack", self.on_ack, 10)
         self.create_subscription(
-            String, "/mission/state", self.on_state,
-            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+            String, "/rcs/mission/runtime", self.on_state,
+            QoSProfile(depth=32, durability=DurabilityPolicy.TRANSIENT_LOCAL),
         )
         self.client = mqtt.Client(client_id=f"rcs-{self.robot_id}")
         username = os.getenv("RCS_MQTT_USERNAME")
@@ -128,10 +158,32 @@ class RcsBridge(Node):
             packet = json.loads(message.data)
             operation = packet["operation"]
             command, data = normalize(operation, packet["data"])
+            log_upload = (operation == "file_upload" and data["file_type"] == "log"
+                          and data["upload_status"] == "success")
+            if self.db is None:
+                if not log_upload:
+                    self.direct(command, operation, data)
+                return
             with self.db:
                 if operation == "risk_alarm" and not record_alarm(self.db, data):
                     return
-                self.queue_reply(command, operation, data)
+                if log_upload:
+                    key = (data["file_id"], data["checksum"])
+                    row = self.db.execute("SELECT checksum FROM log_receipts WHERE file_id=?",
+                                          key[:1]).fetchone()
+                    if row and row[0] != key[1]:
+                        raise ValueError("conflicting log checksum")
+                    if not row:
+                        self.queue_reply(command, operation, data)
+                        self.db.execute("INSERT INTO log_receipts VALUES (?,?)", key)
+                else:
+                    self.queue_reply(command, operation, data)
+            if log_upload:
+                self.log_ack.publish(String(data=encode({"file_id": key[0], "checksum": key[1]})))
+        except sqlite3.Error:
+            self.journal_failed()
+            if not log_upload:
+                self.direct(command, operation, data)
         except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
             self.get_logger().warning(f"Invalid provider report: {exc}")
 
@@ -157,7 +209,7 @@ class RcsBridge(Node):
     def report_health(self):
         if self.client.is_connected():
             self.report("heartbeat", self.telemetry.heartbeat())
-            self.report("device_status", self.telemetry.device_status())
+            self.report("device_status", self.telemetry.device_status(fault_if_stale=True))
 
     def report(self, operation, data):
         if data is not None:
@@ -218,6 +270,8 @@ class RcsBridge(Node):
             if command["command"] != "risk_close":
                 # Forward in arrival order, including tasks preceding a takeover.
                 self.db.commit()
+                if command["command"] == "start_inline":
+                    self.remember(key, request_id, task_id, message["operation"] == "execute_action")
                 self.command_pub.publish(String(data=encode(command)))
             else:
                 code, error = close_risk(self.db, message["data"])
@@ -282,7 +336,27 @@ class RcsBridge(Node):
             }
         raise Rejection(1003, "unsupported command")
 
+    def remember(self, key, request_id, task_id, standalone):
+        if not hasattr(self, "live_requests"):
+            self.live_requests = OrderedDict()
+        self.live_requests[key] = (request_id, None if standalone else task_id)
+        if len(self.live_requests) > 512:
+            self.live_requests.popitem(last=False)
+
     def on_ack(self, message):
+        try:
+            if self.db is not None:
+                self.persist_ack(message)
+                return
+        except sqlite3.Error:
+            self.journal_failed()
+        data = json.loads(message.data)
+        if "remote_event" in data:
+            self.direct("feedback", "remote_status", data["remote_event"])
+        elif data.get("rcs_run"):
+            self.live_feedback(data["rcs_run"])
+
+    def persist_ack(self, message):
         data = json.loads(message.data)
         with self.db:
             if "remote_event" in data:
@@ -338,37 +412,65 @@ class RcsBridge(Node):
 
     def on_state(self, message):
         state = json.loads(message.data)
+        if state.get("robot_id") != self.robot_id:
+            return
         self.telemetry.work_mode = state.get("work_mode", "auto")
         if state.get("robot_status"):
             self.telemetry.robot_status = (state["robot_status"], time.monotonic())
         run = state.get("run")
         if run:
-            with self.db:
-                self.publish_run(run)
+            try:
+                if self.db is not None:
+                    with self.db:
+                        self.publish_run(run)
+                    return
+            except sqlite3.Error:
+                self.journal_failed()
+            self.live_feedback(run)
+
+    def live_feedback(self, run):
+        context = self.live_requests.get(run.get("origin_request_id"))
+        if not context:
+            return
+        request_id, task_id = context
+        current = dict(feedback(run, task_id))
+        if task_id is not None:
+            for operation, data in current.items():
+                self.direct("feedback", operation, data)
+        status = current["task_status"]["status"]
+        completed = current["task_progress"]["completed_actions"]
+        for data in action_feedback(run, request_id, task_id, status, max(0, completed - 1)):
+            self.direct("feedback", "action_feedback", data)
 
     def publish_run(self, run):
-        row = self.db.execute("SELECT * FROM requests WHERE key=? AND finished=0",
-                              (run.get("origin_request_id"),)).fetchone()
+        key = run.get("origin_request_id")
+        row = self.db.execute("SELECT * FROM requests WHERE key=? AND finished=0", (key,)).fetchone()
         if not row:
             return
+        # Recover only command correlation after a bridge restart. The executor
+        # supplies all execution results, action IDs, timings and skip decisions.
+        context = self.live_requests.get(key)
+        if context is None:
+            self.remember(key, row["message_id"], row["task_id"],
+                          json.loads(row["body"]).get("operation") == "execute_action")
+            context = self.live_requests[key]
+        request_id, task_id = context
         previous = json.loads(row["snapshot"]) if row["snapshot"] else {}
         updated_at = run["updated_at"]
         if updated_at <= previous.get("updated_at", ""):
             return
         if not row["ack"]:
             self.record_ack(row)
-        current = dict(feedback(run, row["task_id"]))
+        current = dict(feedback(run, task_id))
         previous_feedback = previous.get("feedback", {})
-        standalone = json.loads(row["body"]).get("operation") == "execute_action"
-        if not standalone:
+        if task_id is not None:
             for operation, data in current.items():
                 if previous_feedback.get(operation) != data:
                     self.queue_reply("feedback", operation, data)
         previous_count = previous_feedback.get("task_progress", {}).get("completed_actions", 0)
         status = current["task_status"]["status"]
         last_action = previous.get("action")
-        for data in action_feedback(run, row["message_id"], None if standalone else row["task_id"],
-                                    status, previous_count):
+        for data in action_feedback(run, request_id, task_id, status, previous_count):
             if data != last_action:
                 self.queue_reply("feedback", "action_feedback", data)
             last_action = data
@@ -377,6 +479,30 @@ class RcsBridge(Node):
                         (snapshot, int("task_result" in current), row["key"]))
 
     def pump(self):
+        try:
+            if self.db is None and time.monotonic() >= self.reopen_at:
+                self.open_journal()
+            if self.db is not None:
+                self.pump_journal()
+                return
+        except sqlite3.Error:
+            self.journal_failed()
+        # Do not execute commands without durable replay protection. Never reject
+        # the in-flight command whose transaction outcome may be unknown.
+        for _ in range(32):
+            try:
+                msg = json.loads(self.inbox.get_nowait())
+                request_id = identifier(msg["message_id"], "message_id")
+                if msg.get("robot_id") == self.robot_id:
+                    self.direct("ack", "command_ack", {
+                        "request_id": request_id, "status": "rejected", "error_code": 1008,
+                        "error_message": "command storage unavailable"})
+            except Empty:
+                break
+            except (ValueError, TypeError, KeyError, RecursionError, Rejection):
+                continue
+
+    def pump_journal(self):
         for _ in range(32):
             try:
                 body = self.inbox.get_nowait()
@@ -414,7 +540,8 @@ class RcsBridge(Node):
     def destroy_node(self):
         self.client.disconnect()
         self.client.loop_stop()
-        self.db.close()
+        if self.db is not None:
+            self.db.close()
         return super().destroy_node()
 
 

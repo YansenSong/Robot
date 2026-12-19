@@ -6,7 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from mission_manager.rcs_bridge import RcsBridge
+from rcs_bridge.node import RcsBridge
 
 
 class BridgeTest(unittest.TestCase):

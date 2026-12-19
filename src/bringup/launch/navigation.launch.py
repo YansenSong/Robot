@@ -37,6 +37,7 @@ def generate_launch_description():
     share = get_package_share_directory('robot_bringup')
     nav_status_share = get_package_share_directory('nav_status')
     arguments = [
+        DeclareLaunchArgument('enable_robot_logs', default_value='true'),
         DeclareLaunchArgument('map', default_value=''),
         DeclareLaunchArgument('map_pgm', default_value=''),
         DeclareLaunchArgument('globalmap_pcd', default_value=''),
@@ -84,6 +85,10 @@ def generate_launch_description():
             os.path.join(nav_status_share, 'config', 'nav_status.yaml'),
             {'use_sim_time': True},
         ])
+    logs = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(os.path.join(
+            get_package_share_directory('robot_log_manager'), 'launch', 'log_manager.launch.py')),
+        condition=IfCondition(LaunchConfiguration('enable_robot_logs')))
     mission_manager = Node(
         package='mission_manager', executable='mission_manager',
         name='mission_manager', output='screen',
@@ -114,5 +119,5 @@ def generate_launch_description():
     return LaunchDescription(
         arguments + [OpaqueFunction(function=_validate_inspection_configuration),
                      localization, area_rules, planning, scan, mux,
-                     nav_status, map_bundle_monitor, mission_manager,
+                     nav_status, map_bundle_monitor, logs, mission_manager,
                      inspection_exit_handler, inspection_adapter, rviz])

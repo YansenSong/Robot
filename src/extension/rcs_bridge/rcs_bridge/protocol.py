@@ -3,17 +3,7 @@
 import math
 from datetime import datetime
 
-
-class Rejection(ValueError):
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
-
-
-def identifier(value, field, limit=128):
-    if not isinstance(value, str) or not value or value != value.strip() or len(value) > limit:
-        raise Rejection(1005, f"{field} is invalid")
-    return value
+from robot_contracts.remote import Rejection, identifier
 
 
 def validate_envelope(message, robot_id, version):
@@ -139,8 +129,11 @@ def feedback(run, task_id):
 def action_feedback(run, request_id, task_id, status, previously_completed):
     steps = run["steps"]
     completed = len(steps) if status == "completed" else run["step_index"]
-    skipped = {event["step_index"] for event in run.get("events", [])
-               if event.get("reason") in ("step skipped by operator", "step skipped on failure")}
+    skipped = set(run.get("skipped_steps", ()))
+    if "skipped_steps" not in run:
+        # Older mission managers supplied only the event list.
+        skipped.update(event["step_index"] for event in run.get("events", [])
+                       if event.get("reason") in ("step skipped by operator", "step skipped on failure"))
     states = [(index, "skipped" if index in skipped else "completed")
               for index in range(previously_completed, completed)]
     if completed < len(steps):
@@ -162,22 +155,3 @@ def action_feedback(run, request_id, task_id, status, previously_completed):
 
 def unix_ms(value):
     return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() * 1000)
-
-
-def remote_command(operation, data, timestamp, now):
-    session = identifier(data.get("session_id"), "session_id")
-    if operation not in ("enter", "drive", "exit"):
-        raise Rejection(1004, "invalid remote operation")
-    command = {"operation": operation, "session_id": session}
-    if operation == "drive":
-        seq = data.get("seq")
-        if type(seq) is not int or seq < 0:
-            raise Rejection(4404, "invalid sequence")
-        timeout, linear, angular = (data.get(k) for k in ("timeout", "linear_velocity", "angular_velocity"))
-        if (not all(type(v) in (int, float) and math.isfinite(v) for v in (timeout, linear, angular))
-                or not 0 < timeout <= 1 or abs(linear) > 0.5 or abs(angular) > 1):
-            raise Rejection(1005, "invalid remote velocity or timeout")
-        if timestamp > now + 100 or timestamp + int(timeout * 1000) <= now:
-            raise Rejection(4403, "expired remote drive")
-        command.update(seq=seq, timeout=timeout, linear_velocity=linear, angular_velocity=angular)
-    return command

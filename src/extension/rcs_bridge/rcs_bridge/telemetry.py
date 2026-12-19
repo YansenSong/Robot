@@ -118,9 +118,11 @@ class Telemetry:
             data["velocity"] = velocity
         return data
 
-    def device_status(self):
+    def device_status(self, *, fault_if_stale=False):
         battery = self.fresh(self.battery, 5)
         status = self.fresh(self.robot_status, 5)
+        if not status and fault_if_stale:
+            status = "fault"
         if not status or not battery or battery.get("available") is not True or battery.get("stale"):
             return None
         soc, charging = battery.get("percent"), battery.get("charging")

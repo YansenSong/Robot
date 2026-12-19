@@ -8,8 +8,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from mission_manager.node import MissionManager, validated_mission
-from mission_manager.rcs_protocol import Rejection, feedback, navigation_command, remote_command
-from mission_manager.rcs_upstream import close_risk, normalize, record_alarm
+from robot_contracts.remote import Rejection, remote_command
+from rcs_bridge.protocol import feedback, navigation_command
+from robot_contracts.provider import normalize
+from rcs_bridge.upstream import close_risk, record_alarm
 from mission_manager.store import MissionStore
 
 
@@ -22,6 +24,8 @@ class NavigationTest(unittest.TestCase):
         n.stop_owned = n.queue_locked = False
         n.owned_goals = set()
         n.publish_state = Mock()
+        n.runtime = Mock()
+        n.publish_runtime = Mock()
         n.motion_guard_block_reason = Mock(return_value="")
         n.map_binding_block_reason = Mock(return_value="")
         n.hold_pub, n.remote_pub, n.rcs_ack_pub = Mock(), Mock(), Mock()

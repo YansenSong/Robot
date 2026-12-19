@@ -1,6 +1,7 @@
 import unittest
 
-from mission_manager.rcs_protocol import Rejection, action_feedback, navigation_command
+from robot_contracts.remote import Rejection
+from rcs_bridge.protocol import action_feedback, navigation_command
 
 
 class RcsProtocolTest(unittest.TestCase):
