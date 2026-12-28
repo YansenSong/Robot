@@ -6,10 +6,10 @@ device: cpu
 time_print: false
 collision_threshold: 0.03
 robot:
-  name: turtlebot4_mid360_036x036
+  name: turtlebot4_mid360_054x052
   kinematics: diff
-  length: 0.36
-  width: 0.36
+  length: 0.54
+  width: 0.52
   max_speed: [0.31, 1.90]
   min_speed: [-0.20, -1.90]
   max_acce: [0.5, 2.0]
@@ -17,7 +17,7 @@ ipath:
   interval: 0.03
   curve_style: line
   loop: false
-  arrive_threshold: 0.15
+  arrive_threshold: 0.03  # metres in the localization frame
   close_threshold: 0.05
   arrive_index_threshold: 2
 pan:

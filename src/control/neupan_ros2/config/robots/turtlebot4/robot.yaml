@@ -7,7 +7,7 @@ neupan_node:
     dune_checkpoint_file: models/dune_model_5000.pth
     map_frame: map
     base_frame: base_link
-    lidar_frame: laser_link
+    lidar_frame: laser_level
     enable_visualization: true
     enable_dune_markers: true
     enable_nrmp_markers: true

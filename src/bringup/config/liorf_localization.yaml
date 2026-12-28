@@ -4,13 +4,14 @@
     reliability_policy: "reliability_reliable"
 
     # Inputs and public output
-    pointCloudTopic: "/points_raw"
+    pointCloudTopic: "/points_filtered"
     imuTopic: "/imu/data"
     odomTopic: "/odom"
     gpsTopic: "/odometry/gpsz"
 
     # Frames
-    lidarFrame: "laser_link"
+    rawLidarFrame: "laser_link"
+    lidarFrame: "laser_level"
     baselinkFrame: "base_link"
     odometryFrame: "odom"
     mapFrame: "map"
@@ -30,7 +31,7 @@
     N_SCAN: 64
     Horizon_SCAN: 1800
     downsampleRate: 1
-    point_filter_num: 3
+    point_filter_num: 1
     lidarMinRange: 0.2
     lidarMaxRange: 70.0
 
@@ -45,18 +46,18 @@
     imuGravity: 9.81
     imuRPYWeight: 0.01
 
-    # Chassis IMU origin in laser_link. Rotate IMU vectors into lidar axes.
-    extrinsicTrans: [0.42, 0.0, -0.16]
-    extrinsicRot: [0.0, 0.0, -1.0,
+    # Chassis IMU in laser_level. The raw cloud rotation comes from TF.
+    extrinsicTrans: [-0.16, 0.0, -0.42]
+    extrinsicRot: [1.0, 0.0, 0.0,
                    0.0, 1.0, 0.0,
-                   1.0, 0.0, 0.0]
-    extrinsicRPY: [0.0, 0.0, -1.0,
+                   0.0, 0.0, 1.0]
+    extrinsicRPY: [1.0, 0.0, 0.0,
                    0.0, 1.0, 0.0,
-                   1.0, 0.0, 0.0]
+                   0.0, 0.0, 1.0]
 
     # Localization scan-to-map parameters. Tune one variable at a time only
     # after the complete input/TF path is known to work.
-    mappingSurfLeafSize: 0.2
+    mappingSurfLeafSize: 0.1
     surroundingKeyframeMapLeafSize: 0.2
     mappingProcessInterval: 0.05
     numberOfCores: 4

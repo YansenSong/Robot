@@ -33,6 +33,8 @@ class Writer:
 
     def submit(self, item):
         group, fields = item
+        if self.cfg.mission_only and group != "mission":
+            return
         with self.lock:
             if len(self.queue) >= 4096 or (len(self.queue) >= 3584 and group not in ("alarm", "mission")):
                 self.loss["dropped_" + group] += 1
@@ -125,6 +127,9 @@ class Writer:
         self.append(now(), *record("system", event, "robot_log_manager", data, level=level))
 
     def append(self, received, group, fields):
+        # Local lifecycle and loss reports bypass the queue.
+        if self.cfg.mission_only and group != "mission":
+            return
         source = fields.get("source_event_id")
         if source and self.db.execute("SELECT 1 FROM seen WHERE category=? AND source=?",
                                       (group, source)).fetchone():
@@ -192,7 +197,9 @@ class Writer:
                     boundary = now()
                 for item in batch:
                     self.append(*item)
-                if loss:
+                if loss and self.cfg.mission_only:
+                    self.app.health("data_loss")
+                elif loss:
                     self.append(boundary, *record("system", "data_loss", "robot_log_manager",
                                                   dict(loss), level="WARN"))
                 if self.app.stop.is_set() and not self.queue:

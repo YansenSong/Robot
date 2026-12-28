@@ -7,6 +7,7 @@ robot_log_manager:
     min_free_gib: 1
     max_file_size_mib: 100
     flush_interval_sec: 1.0
+    mission_only: true
     system_interval_sec: 60
     upload_enabled: true
     upload_endpoint: ""

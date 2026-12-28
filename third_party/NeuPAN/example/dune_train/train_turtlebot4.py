@@ -22,6 +22,7 @@ class ProgressTrainer(DUNETrain):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.generated = 0
+        self.batches = {}
         self.epoch_number = -1
         self.best_loss = float('inf')
         self.best_epoch = None
@@ -35,6 +36,10 @@ class ProgressTrainer(DUNETrain):
         return result
 
     def train_one_epoch(self, loader, validate=False):
+        # DUNETrain uses fixed, unshuffled batches for both splits.
+        if loader not in self.batches:
+            self.batches[loader] = list(loader)
+        loader = self.batches[loader]
         with torch.set_grad_enabled(not validate):
             losses = super().train_one_epoch(loader, validate)
         if not validate:

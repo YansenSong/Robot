@@ -1,0 +1,43 @@
+{
+  "seed": 42,
+  "device": "cuda",
+  "torch": "2.14.0+cu130",
+  "local_neupan": "third_party/NeuPAN/neupan/__init__.py",
+  "robot": {
+    "name": "turtlebot4_mid360_054x052",
+    "kinematics": "diff",
+    "length": 0.54,
+    "width": 0.52,
+    "max_speed": [
+      0.31,
+      1.9
+    ],
+    "max_acce": [
+      0.5,
+      2.0
+    ]
+  },
+  "train": {
+    "direct_train": true,
+    "model_name": "turtlebot4_mid360_054x052",
+    "data_size": 100000,
+    "data_range": [
+      -6,
+      -6,
+      6,
+      6
+    ],
+    "batch_size": 8192,
+    "epoch": 5000,
+    "valid_freq": 100,
+    "save_freq": 500,
+    "lr": 5e-05,
+    "lr_decay": 0.5,
+    "decay_freq": 1500,
+    "save_loss": true
+  },
+  "best_epoch": 5000,
+  "best_validation_loss": 0.0001460075947458487,
+  "elapsed_seconds": 231.1844951310004,
+  "final_checkpoint": "model_5000.pth"
+}

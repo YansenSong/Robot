@@ -1,11 +1,11 @@
 {
-  "checkpoint": "training/neupan/turtlebot4/20261026_210129/model_5000.pth",
-  "sha256": "93c1d01eb1276d819d9d9e5b32ab1a604892c56d0712f4ba88f5618c2919d240",
+  "checkpoint": "src/control/neupan_ros2/config/robots/turtlebot4/models/dune_model_5000.pth",
+  "sha256": "fcc39e5395b9e4dc20e640866d893442a1524bdb7a9c5c2ea72f7bf46c39a297",
   "geometry": {
-    "name": "turtlebot4_mid360_036x036",
+    "name": "turtlebot4_mid360_054x052",
     "kinematics": "diff",
-    "length": 0.36,
-    "width": 0.36,
+    "length": 0.54,
+    "width": 0.52,
     "max_speed": [
       0.31,
       1.9
@@ -17,29 +17,29 @@
   },
   "reference": "exact unsigned point-to-rectangle distance; zero inside",
   "near_exterior_0_to_1m": {
-    "count": 45960,
-    "rmse_m": 0.0026289172915145843,
-    "absolute_error_p95_m": 0.004378997620825591,
-    "overestimate_p99_m": 0.003599189052840064,
-    "max_overestimate_m": 0.0050506691986498264
+    "count": 50252,
+    "rmse_m": 0.0026118444839081712,
+    "absolute_error_p95_m": 0.005283243364491667,
+    "overestimate_p99_m": 0.006860406994819648,
+    "max_overestimate_m": 0.008583972454071054
   },
   "uniform_6m_holdout": {
     "count": 10000,
-    "rmse_m": 0.0016154309831020329,
-    "absolute_error_p95_m": 0.003179663374707604,
-    "overestimate_p99_m": 0.003859533933723576,
-    "max_overestimate_m": 0.006261520385741903
+    "rmse_m": 0.0018514628473225358,
+    "absolute_error_p95_m": 0.003483695183532319,
+    "overestimate_p99_m": 0.004070973038105365,
+    "max_overestimate_m": 0.011920977262580124
   },
   "inside": {
-    "count": 1239,
-    "rmse_m": 0.008407000271988103,
-    "absolute_error_p95_m": 0.018990874104201787,
+    "count": 2832,
+    "rmse_m": 0.010874218502289442,
+    "absolute_error_p95_m": 0.027339961379766454,
     "overestimate_p99_m": 0.0,
     "max_overestimate_m": 0.0
   },
   "finite": true,
-  "dual_norm_max": 1.0374360084533691,
-  "dual_norm_p99": 1.0116289854049683,
+  "dual_norm_max": 1.037267804145813,
+  "dual_norm_p99": 1.0170691013336182,
   "passed_distance_checks": true,
   "thresholds": {
     "near_rmse_m": 0.02,

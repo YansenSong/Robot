@@ -1,6 +1,6 @@
 # 机器人本体运行日志
 
-适用于 Ubuntu 22.04、ROS 2 Humble 和 Python 3.10。仅记录 system、mission、alarm、config、inspection 五类业务日志。设计目标见[设计说明](../../../docs/机器人本体运行日志设计说明.md)。
+适用于 Ubuntu 22.04、ROS 2 Humble 和 Python 3.10。默认仅写任务日志 `mission.001.jsonl`，达到大小上限后依次写入 `mission.002.jsonl` 等分片。设计目标见[设计说明](../../../docs/机器人本体运行日志设计说明.md)。
 
 ## 部署
 
@@ -19,6 +19,10 @@ source install/setup.bash
 参数见 [log_config.yaml](config/log_config.yaml)。修改源码配置后重新构建并重启。默认目录为 `/var/log/robot/<ROBOT_ID>/`，编号须与 Mission Manager 和 RCS Bridge 一致。每日 00:00 按上海时区切换，验证压缩包后删除封存的原始分片。查看 `daily/`、`archives/`、`metadata/upload_status.sqlite3` 和 `/robot/log/health` 排查问题。
 
 ## 输入和边界
+
+默认 `mission_only: true` 保留任务、动作、定时调度和任务拒绝事件，沿用原字段和去重规则。关闭资源采样，跳过其他分类的 JSONL 写入。健康通知、归档所需的配置快照、日报、清单和 SQLite 状态仍保留。切换前的日志按原有策略归档和清理。
+
+以下为 `mission_only: false` 时的完整采集范围。
 
 - 任务、定时调度、动作、诊断和巡检结果通过 /robot/mission/events 接入。日志节点不打开任务数据库，不参与 RobotPilot 的确认和清理。节点离线时可能遗漏实时事件。动作完成耗时取最后一次开始或恢复后的单调时间。
 - 任务拒绝和外部配置变更通过 /robot/log/events 接入，支持 task_rejected 和 config_changed。后者仅提取 config_version、previous_version、operator_id、config_key。

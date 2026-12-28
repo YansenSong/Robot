@@ -1,10 +1,9 @@
 /**:
   ros__parameters:
     use_sim_time: true
-    target_frame: laser_link
-    # TurtleBot4 optical origin is about 0.393 m above ground after settling.
-    # Retain obstacles above ~5 cm while excluding the ground plane.
-    min_height: -0.34
+    target_frame: laser_level
+    # Optical origin is 0.60 m above ground. Reject ground returns below 7 cm.
+    min_height: -0.53
     max_height: 2.0
     # Full 360° scan
     angle_min: -3.14159

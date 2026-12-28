@@ -9,6 +9,12 @@
   <xacro:include filename="$(find simulation)/robot/xacro/common_properties.xacro"/>
   <xacro:include filename="$(find simulation)/robot/turtlebot4/chassis.urdf.xacro"/>
   <xacro:include filename="$(find simulation)/robot/xacro/sensors.xacro"/>
+  <!-- Same optical origin as laser_link, axes parallel to the chassis for LIORF and planar scans. -->
+  <link name="laser_level"/>
+  <joint name="laser_level_joint" type="fixed">
+    <parent link="base_link"/><child link="laser_level"/>
+    <origin xyz="$(arg laser_mount_xyz)" rpy="0 0 0"/>
+  </joint>
   <!-- Lightweight box sections. Estimated masses, dimensions in metres. -->
   <xacro:macro name="mast_part" params="name xyz x y z m color">
     <joint name="${name}_joint" type="fixed">

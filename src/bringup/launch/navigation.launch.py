@@ -45,7 +45,9 @@ def generate_launch_description():
         DeclareLaunchArgument('use_rviz', default_value='true'),
         DeclareLaunchArgument('enable_inspection_adapter', default_value='false'),
         DeclareLaunchArgument('inspection_provider_mode', default_value='external'),
+        DeclareLaunchArgument('simulation_floor', default_value='false'),
         DeclareLaunchArgument('inspection_simulation_profile', default_value='false'),
+        DeclareLaunchArgument('localizer', default_value='liorf', choices=['liorf', 'fastlio2']),
         DeclareLaunchArgument(
             'params_file',
             default_value=os.path.join(
@@ -56,17 +58,21 @@ def generate_launch_description():
         launch_arguments={
             'globalmap_pcd': LaunchConfiguration('globalmap_pcd'),
             'use_sim_time': LaunchConfiguration('use_sim_time'),
+            'localizer': LaunchConfiguration('localizer'),
             'params_file': LaunchConfiguration('params_file'),
         }.items())
     planning = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(share, 'launch', 'planning.launch.py')),
         launch_arguments={'map': LaunchConfiguration('map'), 'map_pgm': LaunchConfiguration('map_pgm'),
                           'use_sim_time': LaunchConfiguration('use_sim_time')}.items())
+    body_filter = Node(package="robot_bringup", executable="body_filter.py", output="screen",
+                       parameters=[{"use_sim_time": LaunchConfiguration("use_sim_time"),
+                                    "simulation_floor": LaunchConfiguration("simulation_floor")}])
     scan = Node(package='pointcloud_to_laserscan', executable='pointcloud_to_laserscan_node',
                 name='pointcloud_to_laserscan', output='screen',
                 parameters=[os.path.join(share, 'config', 'pcl_to_scan.yaml'),
                             {'use_sim_time': LaunchConfiguration('use_sim_time')}],
-                remappings=[('cloud_in', '/points_raw'), ('scan', '/scan')])
+                remappings=[('cloud_in', '/points_filtered'), ('scan', '/scan')])
     area_rules = Node(
         package='area_rules', executable='area_rules',
         name='area_rules', output='screen',
@@ -118,6 +124,6 @@ def generate_launch_description():
                 arguments=['-d', os.path.join(share, 'rviz', 'nav2_default_view.rviz')])
     return LaunchDescription(
         arguments + [OpaqueFunction(function=_validate_inspection_configuration),
-                     localization, area_rules, planning, scan, mux,
+                     localization, area_rules, planning, body_filter, scan, mux,
                      nav_status, map_bundle_monitor, logs, mission_manager,
                      inspection_exit_handler, inspection_adapter, rviz])

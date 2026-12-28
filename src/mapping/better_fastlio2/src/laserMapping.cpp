@@ -7,6 +7,7 @@
 
 #include <ikd-Tree/ikd_Tree.h>
 #include "IMU_Processing.hpp"
+#include "fixed_map.hpp"
 
 #include"sc-relo/Scancontext.h"
 #include"dynamic-remove/tgrs.h"
@@ -1617,7 +1618,7 @@ void set_posestamp(T &out)
 }
 
 // 发布里程计
-void publish_odometry(const humble::Publisher &pubOdomAftMapped)
+void publish_odometry(const humble::Publisher &pubOdomAftMapped, FixedMap *fixed)
 {
     odomAftMapped.header.frame_id = map_frame;
     odomAftMapped.child_frame_id = body_frame;
@@ -1637,7 +1638,7 @@ void publish_odometry(const humble::Publisher &pubOdomAftMapped)
     }
 
     pubOdomAftMapped.publish(odomAftMapped);
-    if (publish_tf) {
+    if (publish_tf || fixed) {
         Eigen::Affine3d world_from_body=Eigen::Affine3d::Identity();
         world_from_body.linear()=state_point.rot.toRotationMatrix();
         world_from_body.translation()=state_point.pos;
@@ -1653,7 +1654,8 @@ void publish_odometry(const humble::Publisher &pubOdomAftMapped)
         transform.transform.translation.z=world_from_child.translation().z();
         transform.transform.rotation.x=q.x(); transform.transform.rotation.y=q.y();
         transform.transform.rotation.z=q.z(); transform.transform.rotation.w=q.w();
-        br.sendTransform(transform);
+        if (publish_tf) br.sendTransform(transform);
+        if (fixed) fixed->publish(transform);
     }
 }
 
@@ -2212,32 +2214,41 @@ int main(int argc, char **argv)
     // 将函数地址传入kf对象中用于初始化,通过函数(h_dyn_share_in)同时计算测量(z)、估计测量(h)、偏微分矩阵(h_x,h_v)和噪声协方差(R)
     kf.init_dyn_share(get_f, df_dx, df_dw, h_share_model, NUM_MAX_ITERATIONS, epsi);
 
-    // saver path
-    fsmkdir(rootDir);
+    std::unique_ptr<FixedMap> fixed;
+    if (humble::node()->declare_parameter<bool>("localization.enabled", false)) {
+        fixed = std::make_unique<FixedMap>(humble::node()->declare_parameter<std::string>("globalmap_pcd", ""));
+        PointVector points = fixed->prior->points;
+        ikdtree.Build(points);
+        loopClosureEnableFlag = path_en = savePCD = saveSCD = saveLOG = map_save_en = false;
+    }
+
+    FILE *fp = nullptr;
+    ofstream fout_pre, fout_out, fout_dbg, fout_update_pose;
     string pcd_path = rootDir + savePCDDirectory;
     string scd_path = rootDir + saveSCDDirectory;
     string log_path = rootDir + saveLOGDirectory;
-    fsmkdir(pcd_path);
-    fsmkdir(scd_path);
-    fsmkdir(log_path);
-    if (saveLOG) p_imu->fout_imu.open(log_path + "imu.txt", ios::out);
- 
-    pgSaveStream = std::fstream(rootDir + "singlesession_posegraph.g2o", std::fstream::out);
+    if (!fixed) {
+        fsmkdir(rootDir);
+        fsmkdir(pcd_path);
+        fsmkdir(scd_path);
+        fsmkdir(log_path);
+        if (saveLOG) p_imu->fout_imu.open(log_path + "imu.txt", ios::out);
 
-    FILE *fp;
-    string pos_log_dir = log_path + "pos_log.txt";
-    fp = fopen(pos_log_dir.c_str(), "w");
+        pgSaveStream = std::fstream(rootDir + "singlesession_posegraph.g2o", std::fstream::out);
 
-    ofstream fout_pre, fout_out, fout_dbg, fout_update_pose;
-    fout_pre.open(log_path+ "mat_pre.txt", ios::out);
-    fout_out.open(log_path + "mat_out.txt", ios::out);
-    fout_dbg.open(log_path + "dbg.txt", ios::out);
-    fout_update_pose.open(log_path + "update_pose.txt", ios::out);
-    if (fout_pre && fout_out)
-        cout << "~~~~" << rootDir << " file opened" << endl;
-    else
-        cout << "~~~~" << rootDir << " doesn't exist" << endl;
+        string pos_log_dir = log_path + "pos_log.txt";
+        fp = fopen(pos_log_dir.c_str(), "w");
 
+        fout_pre.open(log_path+ "mat_pre.txt", ios::out);
+        fout_out.open(log_path + "mat_out.txt", ios::out);
+        fout_dbg.open(log_path + "dbg.txt", ios::out);
+        fout_update_pose.open(log_path + "update_pose.txt", ios::out);
+        if (fout_pre && fout_out)
+            cout << "~~~~" << rootDir << " file opened" << endl;
+        else
+            cout << "~~~~" << rootDir << " doesn't exist" << endl;
+
+    }
     // ROS订阅器和发布器的定义和初始化
     string repub_topic = lid_topic + "_repub";
     // std::cout << repub_topic << std::endl;
@@ -2272,9 +2283,9 @@ int main(int argc, char **argv)
     pubLoopConstraintEdge = nh.advertise<visualization_msgs::msg::MarkerArray>("/fast_lio_sam/mapping/loop_closure_constraints", 1);
 
     // saveMap发布地图保存服务
-    srvSaveMap = nh.advertiseService<better_fastlio2::srv::SaveMap>("/save_map", &saveMapService);
+    if (!fixed) srvSaveMap = nh.advertiseService<better_fastlio2::srv::SaveMap>("/save_map", &saveMapService);
     // savePose发布轨迹保存服务
-    srvSavePose = nh.advertiseService<better_fastlio2::srv::SavePose>("/save_pose", &savePoseService);
+    if (!fixed) srvSavePose = nh.advertiseService<better_fastlio2::srv::SavePose>("/save_pose", &savePoseService);
     // 回环检测线程
     double last_loop_check=-1.0;
 
@@ -2301,6 +2312,15 @@ int main(int argc, char **argv)
         if (sync_packages(Measures))
         {
             // 第一帧lidar数据
+            // Drain sensors while waiting, but never dead-reckon before the seed.
+            if (fixed && fixed->waiting()) continue;
+            if (fixed && fixed->restart) {
+                fixed->restart = false;
+                kf.change_x(initial_state);
+                p_imu->Reset();
+                feats_undistort->clear();
+                flg_first_scan = true;
+            }
             if (flg_first_scan)
             {
                 first_lidar_time = Measures.lidar_beg_time; // 记录第一帧绝对时间
@@ -2383,7 +2403,7 @@ int main(int argc, char **argv)
             flg_EKF_inited = (Measures.lidar_beg_time - first_lidar_time) < INIT_TIME ? false : true;
 
             // 在拿到eskf前馈结果后,动态调整局部地图
-            lasermap_fov_segment(); // 根据L在world系下的位置,重新确定局部地图的包围盒角点,移除远端的点
+            if (!fixed) lasermap_fov_segment(); // 根据L在world系下的位置,重新确定局部地图的包围盒角点,移除远端的点
 
             downSizeFilterSurf.setInputCloud(feats_undistort); // 获得去畸变后的点云数据
             downSizeFilterSurf.filter(*feats_down_body);       // 滤波降采样后的点云数据
@@ -2391,7 +2411,11 @@ int main(int argc, char **argv)
             feats_down_size = feats_down_body->points.size();  // 当前帧降采样后点数
 
             // 建立ikdtree
-            if (ikdtree.Root_Node == nullptr)
+            if (fixed && !fixed->tracking) {
+                if (!fixed->initialize(feats_down_body, child_from_body, state_point)) continue;
+                kf.change_x(state_point);
+            }
+            if (!fixed && ikdtree.Root_Node == nullptr)
             {
                 if (feats_down_size > 5)
                 {
@@ -2421,7 +2445,7 @@ int main(int argc, char **argv)
 
             // lidar-->imu的外参,旋转矩阵转欧拉角
             V3D ext_euler = SO3ToEuler(state_point.offset_R_L_I);
-            fout_pre << setw(20) << Measures.lidar_beg_time - first_lidar_time << " " << euler_cur.transpose() << " " << state_point.pos.transpose() << " " << ext_euler.transpose() << " " << state_point.offset_T_L_I.transpose() << " " << state_point.vel.transpose()
+            if (!fixed) fout_pre << setw(20) << Measures.lidar_beg_time - first_lidar_time << " " << euler_cur.transpose() << " " << state_point.pos.transpose() << " " << ext_euler.transpose() << " " << state_point.offset_T_L_I.transpose() << " " << state_point.vel.transpose()
                      << " " << state_point.bg.transpose() << " " << state_point.ba.transpose() << " " << state_point.grav << endl;
 
             if (visulize_IkdtreeMap) // If you need to see map point, change to "if(1)"
@@ -2455,13 +2479,25 @@ int main(int argc, char **argv)
 
             double t_update_end = omp_get_wtime();
 
+            if (fixed) {
+                if (effct_feat_num < 30 || !state_point.pos.allFinite() ||
+                    !state_point.rot.coeffs().allFinite() || !std::isfinite(res_mean_last) ||
+                    !state_point.vel.allFinite() || state_point.vel.norm() > 1.5) {
+                    fixed->tracking = false;
+                    ROS_WARN("Fixed map match lost, waiting for an initial pose");
+                    continue;
+                }
+                publish_odometry(pubOdomAftMapped, fixed.get());
+                if (scan_pub_en) publish_frame_world(pubLaserCloudFull);
+                continue;
+            }
             getCurPose(state_point); // 更新transformTobeMapped
             // 后端
             saveKeyFramesAndFactor();
             // 更新因子图中所有变量节点的位姿,也就是所有历史关键帧的位姿,调整全局轨迹,重构ikdtree
             correctPoses();
             // 发布里程计
-            publish_odometry(pubOdomAftMapped);
+            publish_odometry(pubOdomAftMapped, nullptr);
             // 向映射ikdtree添加特性点
             t3 = omp_get_wtime();
             map_incremental();
@@ -2534,6 +2570,8 @@ int main(int argc, char **argv)
     fout_out.close();
     fout_pre.close();
 
+    // The mapping exporter must not run during fixed-map localization.
+    if (!fixed) {
     /**************** data saver runs when programe is closing ****************/
     std::cout << "**************** data saver runs when programe is closing ****************" << std::endl;
 
@@ -2652,6 +2690,7 @@ int main(int argc, char **argv)
     std::cout << "**************** data saver is done ****************" << std::endl;
 
 
+    }
     // Release global ROS entities while their node and context still exist.
     srvSaveMap.reset();
     srvSavePose.reset();

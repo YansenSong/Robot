@@ -1,4 +1,6 @@
 #include "utility.h"
+#include <tf2_ros/buffer.h>
+#include <tf2_ros/transform_listener.h>
 #include "liorf_localization/msg/cloud_info.hpp"
 // <!-- liorf_localization_yjz_lucky_boy -->
 struct VelodynePointXYZIRT
@@ -105,11 +107,20 @@ private:
     double timeScanCur;
     double timeScanEnd;
     std_msgs::msg::Header cloudHeader;
+    std::string rawLidarFrame;
+    std::shared_ptr<tf2_ros::Buffer> mountBuffer;
+    std::shared_ptr<tf2_ros::TransformListener> mountListener;
+    Eigen::Matrix3f mountRotation = Eigen::Matrix3f::Identity();
 
 public:
     ImageProjection(const rclcpp::NodeOptions & options) :
             ParamServer("liorf_localization_imageProjection", options), deskewFlag(0)
     {
+        rawLidarFrame = declare_parameter<std::string>("rawLidarFrame", "");
+        if (!rawLidarFrame.empty() && rawLidarFrame != lidarFrame) {
+            mountBuffer = std::make_shared<tf2_ros::Buffer>(get_clock());
+            mountListener = std::make_shared<tf2_ros::TransformListener>(*mountBuffer);
+        }
         subImu = create_subscription<sensor_msgs::msg::Imu>(imuTopic, QosPolicy(history_policy, reliability_policy), 
                     std::bind(&ImageProjection::imuHandler, this, std::placeholders::_1));
 
@@ -216,6 +227,30 @@ public:
             laserCloudMsg->data.empty())
             return false;
 
+        if (!rawLidarFrame.empty() && laserCloudMsg->header.frame_id != rawLidarFrame) {
+            RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 5000,
+                "Expected cloud frame %s, received %s", rawLidarFrame.c_str(),
+                laserCloudMsg->header.frame_id.c_str());
+            return false;
+        }
+        if (mountBuffer) {
+            try {
+                const auto mount = mountBuffer->lookupTransform(
+                    lidarFrame, rawLidarFrame, tf2::TimePointZero).transform;
+                const auto &t = mount.translation;
+                if (t.x*t.x + t.y*t.y + t.z*t.z > 1e-10) {
+                    RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 5000,
+                        "Raw and leveled lidar frames must share the optical origin");
+                    return false;
+                }
+                const auto &q = mount.rotation;
+                mountRotation = Eigen::Quaternionf(q.w, q.x, q.y, q.z).normalized().toRotationMatrix();
+            } catch (const tf2::TransformException &e) {
+                RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "%s", e.what());
+                return false;
+            }
+        }
+
         // cache point cloud
         cloudQueue.push_back(*laserCloudMsg);
         if (cloudQueue.size() <= 2)
@@ -289,6 +324,12 @@ public:
 
         // get timestamp
         cloudHeader = currentCloudMsg.header;
+        // Deskew and ICP both operate in the chassis-aligned lidar axes.
+        if (mountBuffer) {
+            cloudHeader.frame_id = lidarFrame;
+            for (auto &point : laserCloudIn->points)
+                point.getVector3fMap() = mountRotation * point.getVector3fMap();
+        }
         timeScanCur = rclcpp::Time(cloudHeader.stamp).seconds();
         timeScanEnd = timeScanCur + laserCloudIn->points.back().time;
 

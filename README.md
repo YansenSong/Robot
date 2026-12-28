@@ -126,6 +126,8 @@ PY
 <a id="simulation"></a>
 ## 2. 启动仿真
 
+默认使用 LIORF。可用 `LOCALIZER=fastlio2 bash scripts/nav_liorf_neupan.sh maps/mini` 选择 FAST-LIO2 固定地图定位，详见[切换与精度对照](docs/fastlio2_localization.md)。
+
 ### 2.1 加载终端环境
 
 每个终端进入项目根目录后，加载同一工作区并使用相同的 `ROBOT_ID`、`ROS_DOMAIN_ID` 和运行模式。下例使用仿真域 0，实机请按部署环境调整。
@@ -180,7 +182,7 @@ ros2 topic echo /mission/state --once
 Ubuntu 是仿真和实机共用的运行环境。上面的 `nav_liorf_neupan.sh` 会启动 Gazebo。接入真实设备时使用 [navigation.launch.py](src/bringup/launch/navigation.launch.py)，由现场驱动提供传感器、底盘、TF 和电池状态。
 
 - 所有终端设置 `ROBOT_MODE=hardware`，使用现场机器人编号和 ROS 域。RobotPilot 启动脚本默认采用仿真模式，实机必须显式覆盖。实机禁止使用模拟电池授权运动。
-- [LIORF 配置](src/bringup/config/liorf_localization.yaml)默认使用 `/points_raw`、`/imu/data` 和 `/odom`。核对实际话题、单位、坐标系和传感器外参。仓库内的 [Livox 包](src/interfaces/livox_ros_driver2/README.md)仅提供消息定义，实机需要完整驱动，构建时避免同名包冲突。
+- [LIORF 配置](src/bringup/config/liorf_localization.yaml)默认使用经过车体过滤的 `/points_filtered`、`/imu/data` 和 `/odom`。核对实际话题、单位、坐标系和传感器外参。仓库内的 [Livox 包](src/interfaces/livox_ros_driver2/README.md)仅提供消息定义，实机需要完整驱动，构建时避免同名包冲突。
 - **当前实机限制**：导航启动文件仍为 `nav_status` 固定启用仿真时间。实机联调前需统一到系统时钟，并核对底盘外廓、速度限制、停车信号和硬件急停。以下为接入示例，尚未经过实机验收。
 
 ```bash

@@ -1,5 +1,5 @@
 #!/bin/bash
-# liorf prior-map localization + Nav2 Smac 全局规划 + NeuPAN 导航
+# LIORF / FAST-LIO2 prior-map localization + Nav2 Smac 全局规划 + NeuPAN 导航
 #
 # 前置: 需先用 better_fastlio2 建好 GlobalMap.pcd + 转为 map.pgm/map.yaml
 #
@@ -8,6 +8,14 @@
 #   终端 2: bash scripts/run_neupan.sh
 
 set -eo pipefail
+
+# Keep existing invocations on LIORF. Use LOCALIZER=fastlio2 for fixed PCD tracking.
+LOCALIZER="${LOCALIZER:-liorf}"
+case "$LOCALIZER" in
+    liorf) localization_package=liorf_localization ;;
+    fastlio2) localization_package=better_fastlio2 ;;
+    *) echo "LOCALIZER must be liorf or fastlio2" >&2; exit 1 ;;
+esac
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 MAPS_DIR="$PROJECT_DIR/maps"
@@ -55,7 +63,7 @@ if [[ ! -f "$MAP_DIR/map.bundle.json" ]]; then
 fi
 source "$PROJECT_DIR/install/setup.bash"
 
-required_packages=(robot_bringup nav_status mission_manager area_rules)
+required_packages=(robot_bringup nav_status mission_manager area_rules "$localization_package")
 if [[ -n "$INSPECTION_MODE" ]]; then
     required_packages+=(inspection_adapter)
 fi
@@ -76,7 +84,7 @@ fi
 
 echo ""
 echo "=============================================="
-echo "  即将启动 liorf 定位 + Nav2 Smac 全局规划"
+echo "  即将启动 $LOCALIZER 定位 + Nav2 Smac 全局规划"
 echo "  NeuPAN 在另一个终端启动:"
 echo "    cd $PROJECT_DIR"
 echo "    bash scripts/run_neupan.sh"
@@ -85,6 +93,7 @@ echo "    bash scripts/run_robotpilot.sh"
 echo "=============================================="
 
 exec ros2 launch robot_bringup navigation_sim.launch.py \
+    localizer:="$LOCALIZER" \
     map:="$MAP_DIR/map.yaml" \
     map_pgm:="$MAP_DIR/map.pgm" \
     globalmap_pcd:="$MAP_DIR/GlobalMap.pcd" \

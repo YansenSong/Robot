@@ -24,7 +24,7 @@ from .writer import Writer
 
 DEFAULTS = dict(log_root="/var/log/robot", timezone="Asia/Shanghai",
                 retention_days=15, max_storage_gib=10, min_free_gib=1, max_file_size_mib=100,
-                flush_interval_sec=1.0, system_interval_sec=60, upload_enabled=True,
+                flush_interval_sec=1.0, system_interval_sec=60, mission_only=True, upload_enabled=True,
                 upload_endpoint="", retry_initial_sec=300, retry_max_sec=3600)
 
 
@@ -56,16 +56,18 @@ class LogManager(Node):
         self.delivery = Delivery(self)
         self.maps = {}
         self.stop_active = False
-        self.create_subscription(String, "/area_rules/state", partial(self.receive, "rules"),
-                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
-        for topic, kind in [("/rcs/upstream", "provider"), ("/rcs/risks/closed", "closed"),
-                            ("/safety/software_stop/state", "safety"),
-                            ("/robot/mission/events", "mission"),
-                            ("/robot/log/events", "internal"), ("/robot/log/upload_ack", "ack"),
-                            ("/localization/map_bundle", "bundle"), ("/ackermann/routes/catalog", "catalog")]:
+        topics = [("/robot/mission/events", "mission"), ("/robot/log/events", "internal"),
+                  ("/robot/log/upload_ack", "ack")]
+        if not self.cfg.mission_only:
+            self.create_subscription(String, "/area_rules/state", partial(self.receive, "rules"),
+                                     QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+            topics.extend([("/rcs/upstream", "provider"), ("/rcs/risks/closed", "closed"),
+                           ("/safety/software_stop/state", "safety"),
+                           ("/localization/map_bundle", "bundle"), ("/ackermann/routes/catalog", "catalog")])
+            psutil.cpu_percent()
+            self.create_timer(self.cfg.system_interval_sec, self.sample)
+        for topic, kind in topics:
             self.create_subscription(String, topic, partial(self.receive, kind), 100)
-        psutil.cpu_percent()
-        self.create_timer(self.cfg.system_interval_sec, self.sample)
         if self.cfg.upload_enabled and not self.cfg.upload_endpoint:
             self.health("upload_endpoint_missing")
             self.event("upload_unconfigured", {}, "WARN")

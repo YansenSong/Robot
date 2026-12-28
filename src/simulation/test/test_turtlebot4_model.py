@@ -45,6 +45,25 @@ class TurtleBot4ModelTest(unittest.TestCase):
             self.assertTrue(uri.startswith('package://simulation/'), uri)
             self.assertTrue((self.share / uri.removeprefix('package://simulation/')).is_file(), uri)
 
+    def test_level_lidar_shares_pitched_sensor_origin(self):
+        def mount(name):
+            joint = self.robot.find(f"joint[@name='{name}']")
+            self.assertEqual(joint.get('type'), 'fixed')
+            self.assertEqual(joint.find('parent').get('link'), 'base_link')
+            origin = joint.find('origin')
+            return tuple(float(v) for v in origin.get('xyz').split()), tuple(
+                float(v) for v in origin.get('rpy').split())
+
+        raw, angles = mount('laser_joint')
+        level, level_angles = mount('laser_level_joint')
+        imu, imu_angles = mount('gyro_joint')
+        self.assertEqual(raw, level)
+        self.assertEqual(angles, (0., math.pi / 2, 0.))
+        self.assertEqual(level_angles, (0., 0., 0.))
+        self.assertEqual(imu_angles, level_angles)
+        for a, b, offset in zip(imu, level, (-.16, 0., -.42)):
+            self.assertAlmostEqual(a - b, offset)
+
     def test_imu_inside_chassis(self):
         origin = self.robot.find("joint[@name='gyro_joint']/origin")
         x, y, z = map(float, origin.get('xyz').split())
