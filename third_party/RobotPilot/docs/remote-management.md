@@ -22,7 +22,7 @@
 |ROBOTPILOT_OPERATIONS_DB|可选，操作数据库绝对路径；所有资源进程一致|
 |ROBOTPILOT_ALLOWED_ORIGINS|逗号分隔的完整公司前端Origin，如https://robot.example.com；配置后同时用于CORS和遥测Origin校验|
 |ROBOTPILOT_TELEMETRY_PORT|9092，仅监听127.0.0.1，由同源TLS代理对外提供|
-|ROBOTPILOT_TELEMETRY_POINTCLOUD_TOPIC|/liorf_localization/mapping/cloud_registered_raw；仅服务端可配置，客户端不能传ROS话题|
+|ROBOTPILOT_TELEMETRY_POINTCLOUD_TOPIC|/cloud_registered；仅服务端可配置，客户端不能传ROS话题|
 |ROBOTPILOT_UI_SSL_CERT / ROBOTPILOT_UI_SSL_KEY|Flask 可选 HTTPS 证书/密钥，沿用已有配置|
 
 通过new_ui_launch.py读取包目录.env时，ROBOT_ID、DATA_DIR和OPERATIONS_DB相关设置会同时传给地图/路线节点。不要让API和worker各自读到不同操作库。示例：[Nginx代理片段](../examples/management-proxy.nginx.conf)；它是需要合并到实际TLS站点的片段，没有自动安装或修改网络。Vite开发代理已加入业务遥测WS转发，使用9092默认端口。
@@ -120,7 +120,7 @@ data实际为完整Operation对象。Last-Event-ID续接，ID属于本操作库�
 |rename_group|{group_old,group_new}|重命名地图组|
 |delete_group|{group}|删除地图组，包含组内资源；活动地图所在组拒绝删除|
 
-switch/switch_project在执行前要求最近3秒内**active=true、result=confirmed、durable=true的软件停止反馈**，先请求软件停止并确认。成功result为 `{group,map,scope:"2d_map_only"}`，依然不会热切换LIORF 3D点云地图。之后重新读取R/status中的map_bundle/autonomy_ready，未就绪不得恢复导航。
+switch/switch_project在执行前要求最近3秒内**active=true、result=confirmed、durable=true的软件停止反馈**，先请求软件停止并确认。成功result为 `{group,map,scope:"2d_map_only"}`，依然不会热切换FAST-LIO2 3D点云地图。之后重新读取R/status中的map_bundle/autonomy_ready，未就绪不得恢复导航。
 
 save依赖LIO-SAM保存服务和pcd2gridmap；成功result含map名称。其他文件管理操作result通常为空；目录通过现有R/maps/catalog查询。重命名/删除事件会由路线worker同步对应的路线身份与清理，存在短暂异步刷新窗口。
 

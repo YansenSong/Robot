@@ -116,7 +116,7 @@ def autonomy_readiness(snapshot):
         blockers.append("2D/3D map bundle unavailable or unverified")
     elif (bundle.get("map_id") != (snapshot.get("map_identity") or {}).get("map_id")
           or bundle.get("map_version_id") != (snapshot.get("map_identity") or {}).get("map_version_id")):
-        blockers.append("active 2D and LIORF 3D maps do not match")
+        blockers.append("active 2D and FAST-LIO2 3D maps do not match")
     if not snapshot.get("pose_online"):
         blockers.append("localization pose unavailable or stale")
     stop = snapshot.get("software_stop_state")
@@ -1281,7 +1281,7 @@ class RobotBridge(Node):
         self.create_subscription(String, "/robot/heartbeat", self._heartbeat, 10)
         self.create_subscription(String, "/mission/ack", self._mission_ack, 10)
         self.create_subscription(String, "/robot/events/outbox", self._robot_outbox, 10)
-        self.create_subscription(Odometry, "/liorf_localization/mapping/odometry", self._pose, 10)
+        self.create_subscription(Odometry, "/fastlio2/base_odom", self._pose, 10)
         self.create_subscription(Odometry, "/odometry/filtered", self._odom, 10)
         # Keep the legacy Float32 topic subscribed for compatibility with
         # existing robot publishers; it is never treated as source-truth data.

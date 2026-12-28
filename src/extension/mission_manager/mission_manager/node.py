@@ -228,7 +228,7 @@ class MissionManager(Node):
         self.create_subscription(NavigationStatus, "/navigation/execution_state", self.on_nav, 10)
         self.create_subscription(PoseStamped, "/goal_pose", self.on_goal, 10)
         self.create_subscription(String, "/dock_trigger_status", self.on_dock, 10)
-        self.create_subscription(Odometry, "/liorf_localization/mapping/odometry", self.on_odom, 10)
+        self.create_subscription(Odometry, "/fastlio2/base_odom", self.on_odom, 10)
         self.create_subscription(Odometry, "/odometry/filtered", self.on_ekf_odom, 10)
         self.create_timer(0.2, self.tick)
         self.create_timer(0.2, self.dispatch_waiting)
@@ -511,7 +511,7 @@ class MissionManager(Node):
                 or self.map_bundle.get("map_version_id") != self.map_identity["map_version_id"]
                 or not self.map_bundle.get("bundle_id")
                 or not self.map_bundle.get("globalmap_pcd_sha256")):
-            return "active 2D and LIORF 3D maps do not match the verified bundle"
+            return "active 2D and FAST-LIO2 3D maps do not match the verified bundle"
         return ""
 
     def robot_status(self):

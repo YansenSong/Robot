@@ -28,7 +28,7 @@ ros2 launch simulation display_turtlebot4.launch.py
 | `imu_mount_xyz` | `0 0 0.08` | 共用车体 IMU |
 
 这些位置可以通过 Xacro 参数覆盖。共用传感器文件的默认值仍然保持原阿克曼安装位置。
-`simulation:=true` 会加载 `control.xacro` 中的 ROS 2 差速控制接口。车体 IMU 高置于内部，避免原点附近的外壳碰撞把驱动轮顶离地面。LIORF 外参、FAST-LIO 内置 IMU 位姿和默认导航配置已同步，详见 `docs/differential_drive.md`。
+`simulation:=true` 会加载 `control.xacro` 中的 ROS 2 差速控制接口。车体 IMU 高置于内部，避免原点附近的外壳碰撞把驱动轮顶离地面。定位外参、建图用的雷达内置 IMU 位姿和默认导航配置已同步，详见 `docs/differential_drive.md`。
 
 ## 上游来源与许可
 

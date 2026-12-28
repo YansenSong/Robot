@@ -111,7 +111,7 @@ class MapBundleMonitor(Node):
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub = self.create_publisher(String, "/localization/map_bundle", qos)
         self.create_subscription(OccupancyGrid, "/map", self.on_map, qos)
-        self.create_subscription(PointCloud2, "/liorf_localization/localization/global_map",
+        self.create_subscription(PointCloud2, "/fastlio2/global_map",
                                  self.on_global_map, qos)
         self.create_timer(2.0, self.publish_status)
         self.publish_status()
@@ -137,8 +137,8 @@ class MapBundleMonitor(Node):
             elif self.map_id != self.manifest["map_id"]:
                 reason = "active 2D map does not match the 2D/3D bundle"
             elif not self.global_map_seen or not self.get_publishers_info_by_topic(
-                    "/liorf_localization/localization/global_map"):
-                reason = "LIORF loaded 3D map is unavailable"
+                    "/fastlio2/global_map"):
+                reason = "FAST-LIO2 loaded 3D map is unavailable"
             else:
                 reason = ""
         ready = reason == ""
@@ -168,7 +168,7 @@ def monitor_main():
 
 
 def manifest_main():
-    parser = argparse.ArgumentParser(description="Bind a saved 2D map to its 3D LIORF PCD")
+    parser = argparse.ArgumentParser(description="Bind a saved 2D map to its 3D FAST-LIO2 PCD")
     parser.add_argument("--map-yaml", required=True)
     parser.add_argument("--globalmap-pcd", required=True)
     parser.add_argument("--map-id", required=True,

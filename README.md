@@ -19,10 +19,10 @@ Alpha 是基于 ROS 2 的差速巡检机器人工作区，涵盖三维激光建�
 
 ```mermaid
 flowchart LR
-    Sensors[点云与 IMU] --> LIORF[LIORF 定位]
+    Sensors[点云与 IMU] --> FastLIO[FAST-LIO2 定位]
     Map[二维地图] --> Smac[Smac2D 全局规划]
     Mission[任务执行器] -->|目标点| Smac
-    LIORF --> Smac
+    FastLIO --> Smac
     Smac -->|/plan| NeuPAN[NeuPAN 局部避障]
     NeuPAN --> Mux[速度仲裁]
     Rules[区域规则与停车信号] --> Mux
@@ -39,8 +39,7 @@ flowchart LR
 |---|---|
 | [src/bringup](src/bringup) | `robot_bringup` 启动编排与参数 |
 | [src/simulation](src/simulation) | Gazebo 场景、机器人模型、仿真传感器 |
-| [src/mapping](src/mapping) | 默认使用 better_fastlio2 建图，保留 LIO-SAM |
-| [src/localization](src/localization) | LIORF 三维先验地图定位 |
+| [src/mapping](src/mapping) | better_fastlio2 负责增量建图和固定地图定位 |
 | [src/planning](src/planning) | Nav2 Smac2D 全局规划、路径发布与预览 |
 | [src/control](src/control) | NeuPAN、键盘控制、速度仲裁与底盘接口 |
 | [src/extension](src/extension) | 任务、区域规则、导航状态、巡检适配、RCS 和日志 |
@@ -102,7 +101,7 @@ sudo install -d -m 0750 -o "$(id -un)" -g "$(id -gn)" "/var/log/robot/$ROBOT_ID"
 
 ```text
 maps/mini/
-├── GlobalMap.pcd     # LIORF 三维先验地图，单独分发
+├── GlobalMap.pcd     # FAST-LIO2 三维先验地图，单独分发
 ├── map.pgm           # 二维占用栅格
 ├── map.yaml          # 二维地图参数与图像相对路径
 └── map.bundle.json   # 地图 ID 与三份文件的 SHA-256
@@ -126,7 +125,7 @@ PY
 <a id="simulation"></a>
 ## 2. 启动仿真
 
-默认使用 LIORF。可用 `LOCALIZER=fastlio2 bash scripts/nav_liorf_neupan.sh maps/mini` 选择 FAST-LIO2 固定地图定位，详见[切换与精度对照](docs/fastlio2_localization.md)。
+建图和定位共用 `better_fastlio2`。导航时自动启用固定地图定位，加载 `GlobalMap.pcd` 后在 RViz 用 2D Pose Estimate 设置初始位姿。详见[建图与定位](src/mapping/README.md)。
 
 ### 2.1 加载终端环境
 
@@ -146,7 +145,7 @@ export ROBOT_MODE=simulation
 
 | 终端 | 命令 | 启动内容 |
 |---|---|---|
-| 1 | `bash scripts/nav_liorf_neupan.sh maps/mini` | Gazebo、LIORF、Smac2D、区域规则、速度仲裁、任务管理和本体日志 |
+| 1 | `bash scripts/nav_fastlio2_neupan.sh maps/mini` | Gazebo、FAST-LIO2、Smac2D、区域规则、速度仲裁、任务管理和本体日志 |
 | 2 | `bash scripts/run_neupan.sh` | 自动激活 `neupan` 环境，启动局部避障 |
 | 3 | `bash scripts/run_robotpilot.sh` | RobotPilot 前端、ROS 后端及配套服务 |
 | 4 | `ros2 run rcs_bridge rcs_bridge` | 连接 MQTT 服务，收发 RCS 指令和业务数据 |
@@ -179,10 +178,10 @@ ros2 topic echo /mission/state --once
 <a id="hardware"></a>
 ## 3. 实机接入
 
-Ubuntu 是仿真和实机共用的运行环境。上面的 `nav_liorf_neupan.sh` 会启动 Gazebo。接入真实设备时使用 [navigation.launch.py](src/bringup/launch/navigation.launch.py)，由现场驱动提供传感器、底盘、TF 和电池状态。
+Ubuntu 是仿真和实机共用的运行环境。上面的 `nav_fastlio2_neupan.sh` 会启动 Gazebo。接入真实设备时使用 [navigation.launch.py](src/bringup/launch/navigation.launch.py)，由现场驱动提供传感器、底盘、TF 和电池状态。
 
 - 所有终端设置 `ROBOT_MODE=hardware`，使用现场机器人编号和 ROS 域。RobotPilot 启动脚本默认采用仿真模式，实机必须显式覆盖。实机禁止使用模拟电池授权运动。
-- [LIORF 配置](src/bringup/config/liorf_localization.yaml)默认使用经过车体过滤的 `/points_filtered`、`/imu/data` 和 `/odom`。核对实际话题、单位、坐标系和传感器外参。仓库内的 [Livox 包](src/interfaces/livox_ros_driver2/README.md)仅提供消息定义，实机需要完整驱动，构建时避免同名包冲突。
+- [FAST-LIO2 配置](src/bringup/config/fastlio2_localization.yaml)默认使用经过车体过滤的 `/points_filtered`和 `/imu/data`。核对实际话题、单位、坐标系和传感器外参。仓库内的 [Livox 包](src/interfaces/livox_ros_driver2/README.md)仅提供消息定义，实机需要完整驱动，构建时避免同名包冲突。
 - **当前实机限制**：导航启动文件仍为 `nav_status` 固定启用仿真时间。实机联调前需统一到系统时钟，并核对底盘外廓、速度限制、停车信号和硬件急停。以下为接入示例，尚未经过实机验收。
 
 ```bash
@@ -322,7 +321,7 @@ ls -lh "$MAP_DIR"/{GlobalMap.pcd,map.pgm,map.yaml}
      --map-id "$MAP_ID"
    ```
 
-4. 停止临时规划和 RobotPilot 进程。mini 场景可执行 `bash scripts/nav_liorf_neupan.sh "maps/$(basename "$MAP_DIR")"`。工厂场景用下面的命令替换第 2 节终端 1 的命令，再依次启动其他终端。
+4. 停止临时规划和 RobotPilot 进程。mini 场景可执行 `bash scripts/nav_fastlio2_neupan.sh "maps/$(basename "$MAP_DIR")"`。工厂场景用下面的命令替换第 2 节终端 1 的命令，再依次启动其他终端。
 
 ```bash
 ros2 launch robot_bringup navigation_sim.launch.py \
@@ -331,7 +330,7 @@ ros2 launch robot_bringup navigation_sim.launch.py \
   globalmap_pcd:="$MAP_DIR/GlobalMap.pcd"
 ```
 
-切换 RobotPilot 中的二维地图不会替换 LIORF 的三维点云。更换地图组合后需重新启动导航并检查 `/localization/map_bundle`。
+切换 RobotPilot 中的二维地图不会替换 FAST-LIO2 的三维点云。更换地图组合后需重新启动导航并检查 `/localization/map_bundle`。
 
 <a id="data"></a>
 ## 5. 任务、通信与数据保存
@@ -355,7 +354,7 @@ RCS 实时上报和日志采集均不回查任务历史表。日志节点离线�
 默认导航不启动巡检适配器。需要对接第三方执行模块时，使用以下命令替换第 2 节终端 1 的命令。
 
 ```bash
-bash scripts/nav_liorf_neupan.sh maps/mini --inspection-adapter=external
+bash scripts/nav_fastlio2_neupan.sh maps/mini --inspection-adapter=external
 ```
 
 仅在仿真中使用 `--inspection-adapter=fixture`，并显式设置 `ROBOT_MODE=simulation`。外部模块按[巡检机器人接口设计说明](docs/巡检机器人接口设计说明.md)提供业务结论、测量结果和文件引用。
@@ -383,7 +382,7 @@ bash scripts/nav_liorf_neupan.sh maps/mini --inspection-adapter=external
 |---|---|
 | 找不到 `rcs_bridge` 或 `robot_contracts` | 重新构建工作区，在新终端加载 `install/setup.bash`，执行 `ros2 pkg prefix rcs_bridge` |
 | 导航启动前提示缺少地图 | 核对相对路径、大小写、四个地图文件及点云来源，参见[地图核对](#maps) |
-| 地图配对失败 | 查看 `/localization/map_bundle` 的 `reason`，比较清单、当前栅格 ID 和 LIORF 点云来源 |
+| 地图配对失败 | 查看 `/localization/map_bundle` 的 `reason`，比较清单、当前栅格 ID 和 FAST-LIO2 点云来源 |
 | 任务被拒绝或车辆保持停车 | 检查定位、电池、软件停车、区域规则、关键故障和 RobotPilot 事件积压。不要跳过安全检查 |
 | 有全局路径但没有局部控制 | 检查 `/plan`、`/scan` 和 NeuPAN 终端输出，核对 Conda 环境及仿真时钟 |
 | RobotPilot 无法打开 | 检查 `npm ci`、`robotpilot_ui_package` 和本机 3000、5050 端口占用 |

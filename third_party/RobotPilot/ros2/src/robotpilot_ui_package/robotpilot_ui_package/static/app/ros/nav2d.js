@@ -67,7 +67,7 @@ const TOPICS = {
   plan: "/plan",
   tf: "/tf",
   tfStatic: "/ui/tf_static",
-  localizationPose: "/liorf_localization/mapping/odometry",
+  localizationPose: "/fastlio2/base_odom",
   scan: "/scan",
 };
 

@@ -962,7 +962,7 @@ class UIFoldersHandler(Node):
                 self._pub_nav_data()
                 self._pub(
                     f'Map loaded "{group}/{map_label}" (2D map only; '
-                    "the LIORF 3D prior is unchanged)."
+                    "the FAST-LIO2 3D prior is unchanged)."
                 )
                 if getattr(self, "management_worker", None):
                     self.management_worker.complete(True, "2D map loaded", {"group": group, "map": map_label, "scope": "2d_map_only"})

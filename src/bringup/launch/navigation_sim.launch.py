@@ -28,12 +28,11 @@ def generate_launch_description():
             default_value='true',
             description='Start Gazebo classic with its graphical client',
         ),
-        DeclareLaunchArgument('localizer', default_value='liorf', choices=['liorf', 'fastlio2']),
         DeclareLaunchArgument(
             'params_file',
             default_value=os.path.join(
                 get_package_share_directory('robot_bringup'),
-                'config', 'liorf_localization.yaml')),
+                'config', 'fastlio2_localization.yaml')),
     ]
 
     gazebo = IncludeLaunchDescription(
@@ -58,7 +57,6 @@ def generate_launch_description():
             'map': LaunchConfiguration('map'),
             'map_pgm': LaunchConfiguration('map_pgm'),
             'globalmap_pcd': LaunchConfiguration('globalmap_pcd'),
-            'localizer': LaunchConfiguration('localizer'),
             'params_file': LaunchConfiguration('params_file'),
             'use_rviz': LaunchConfiguration('navigation_use_rviz'),
             'enable_inspection_adapter': LaunchConfiguration('enable_inspection_adapter'),

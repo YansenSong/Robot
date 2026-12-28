@@ -6,7 +6,8 @@ import numpy as np
 
 
 def summarize(data):
-    for algorithm in ('liorf', 'fastlio2'):
+    for algorithm in (name[:-2] for name in data.dtype.names
+                      if name.endswith('_x') and name != 'truth_x'):
         dx = data[algorithm + '_x'] - data['truth_x']
         dy = data[algorithm + '_y'] - data['truth_y']
         error = 100 * np.hypot(dx, dy)

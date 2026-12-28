@@ -1307,7 +1307,7 @@ ROS2原始类型写法如`std_msgs/msg/String`，现有ROSLIB/rosbridge客户端
 
 反馈为 `/ui_message` 的String纯文本、地图/路线目录刷新、`/WayPoints_topic`，此旧协议没有统一结构化请求ID/确认对象。folders_handler内部按`/`拆分命令，名称和参数值不应含`/`。默认map_management_only等启动参数决定旧处理器是否接管路线；当前路线主要由RouteStore处理。
 
-保存地图依赖运行中的`/lio_sam/save_map`和已构建pcd2gridmap。切图只切换2D map_server，**不热切换LIORF 3D地图**；之后须检查map_bundle和autonomy_ready。新名字必须避免覆盖已有地图。
+保存地图依赖运行中的`/lio_sam/save_map`和已构建pcd2gridmap。切图只切换2D map_server，**不热切换FAST-LIO2 3D地图**；之后须检查map_bundle和autonomy_ready。新名字必须避免覆盖已有地图。
 
 目录读取：
 
@@ -1343,7 +1343,7 @@ ROS2原始类型写法如`std_msgs/msg/String`，现有ROSLIB/rosbridge客户端
 |/scan|sensor_msgs/LaserScan|激光扫描|
 |/plan|nav_msgs/Path|路径显示|
 |/tf、/tf_static、/ui/tf_static|tf2_msgs/TFMessage|坐标变换，ui静态变换中继用于浏览器|
-|/liorf_localization/mapping/odometry|nav_msgs/Odometry|定位姿态，是REST pose数据源|
+|/fastlio2/base_odom|nav_msgs/Odometry|定位姿态，是REST pose数据源|
 |/odometry/filtered、/odom|nav_msgs/Odometry|车体里程计/速度，具体前端视图取不同来源|
 |/joint_states|sensor_msgs/JointState|关节遥测配置|
 |/navigation/state|nav_status/NavigationStatus|导航state整数和detail，REST转换为字符串状态|

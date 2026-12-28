@@ -125,7 +125,7 @@ class TelemetryHub:
                 qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                                  durability=DurabilityPolicy.TRANSIENT_LOCAL) if stream == "map" else QoSProfile(
                                      depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
-                topic = "/map" if stream == "map" else setting("TELEMETRY_POINTCLOUD_TOPIC", "/liorf_localization/mapping/cloud_registered_raw")
+                topic = "/map" if stream == "map" else setting("TELEMETRY_POINTCLOUD_TOPIC", "/cloud_registered")
                 self.subscriptions[stream] = self.node.create_subscription(
                     OccupancyGrid if stream == "map" else PointCloud2, topic,
                     lambda message: self.receive(stream, message), qos)

@@ -31,7 +31,7 @@
 
 命令仲裁保留手动接管、持久化软件停止、任务保持与区域规则互锁；手动和自主命令都按新底盘限速。默认流程不再启动阿克曼转角转换节点。
 
-导航由 LIORF 发布 `odom → base_link`，`map → odom` 为恒等变换；轮速 EKF 不重复发布 TF。车体 IMU 安装原点离地 180 mm。LIORF 中该原点在雷达系下为 [0.42, 0, -0.16] m，车体 IMU 数据绕 Y 轴旋转 −90° 转入雷达系。新安装姿态的定位效果尚未验证。FAST-LIO 使用独立的雷达内部 IMU，其安装位置为 [0.11588, 0.02329, 0.59345] m，俯仰角为 +90°。
+导航由 FAST-LIO2 发布 `odom → base_link`，`map → odom` 为恒等变换。定位使用底盘 IMU（`/imu/data`），建图使用雷达内置 IMU。
 
 `/simulation/ground_truth` 仅供仿真测量使用，不输入定位、规划或控制。驾驶舱三维地图中的简化机器人模型已同步为圆形车体、双轮、顶板和新传感器位置。
 
@@ -49,7 +49,7 @@ source install/setup.bash
 三个终端分别运行：
 
 ```bash
-bash scripts/nav_liorf_neupan.sh maps/mini
+bash scripts/nav_fastlio2_neupan.sh maps/mini
 bash scripts/run_neupan.sh
 bash scripts/run_robotpilot.sh
 ```
@@ -84,4 +84,4 @@ bash scripts/test_diff_sim.sh
 | 软件停止 | 手动请求运动时输出仍为 `[0,0]`，真值位移 2.3 mm |
 | FAST-LIO 建图 | 正常初始化、发布 map 点云与 odom→base_link；短程位移 0.286 m，Gazebo 真值 0.284 m |
 
-导航位置误差按 LIORF 的 `/odom` 计算；原地旋转、前进和软件停止使用独立 Gazebo 真值。短程建图检查不代表大场景长期漂移评估。控制仲裁/停止相关 17 项单测、区域规则 7 项单测、仿真模型与 MID-360 两个 CTest 目标、驾驶舱模型 4 项前端测试及网页生产构建均通过。
+表中导航误差是旧版历史结果，不代表 FAST-LIO2 定位精度。原测试按 LIORF 的 `/odom` 计算；原地旋转、前进和软件停止使用独立 Gazebo 真值。短程建图检查不代表大场景长期漂移评估。控制仲裁/停止相关 17 项单测、区域规则 7 项单测、仿真模型与 MID-360 两个 CTest 目标、驾驶舱模型 4 项前端测试及网页生产构建均通过。

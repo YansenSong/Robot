@@ -1,6 +1,6 @@
 const frameName = (name) => (name || "").replace(/^\/+/, "");
 
-// /odom is LIORF's fused base_link pose, in the registered cloud's odom frame.
+// /odom is FAST-LIO2's fused base_link pose, in the registered cloud's odom frame.
 export function followPose(message, cloudFrame) {
   if (
     !message ||

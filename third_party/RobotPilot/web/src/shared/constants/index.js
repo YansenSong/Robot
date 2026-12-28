@@ -18,7 +18,7 @@ export const AppConfig = {
   TF_TOPIC: "/tf",
   TF_STATIC_TOPIC: "/tf_static",
   UI_TF_STATIC_TOPIC: "/ui/tf_static",
-  LOCALIZATION_POSE_TOPIC: "/liorf_localization/mapping/odometry",
+  LOCALIZATION_POSE_TOPIC: "/fastlio2/base_odom",
   LOCALIZATION_POSE_TYPE: "nav_msgs/Odometry",
   NAVIGATION_STATE_TOPIC: "/navigation/state",
   NAVIGATION_STATE_TYPE: "nav_status/NavigationStatus",

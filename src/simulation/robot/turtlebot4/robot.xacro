@@ -9,7 +9,7 @@
   <xacro:include filename="$(find simulation)/robot/xacro/common_properties.xacro"/>
   <xacro:include filename="$(find simulation)/robot/turtlebot4/chassis.urdf.xacro"/>
   <xacro:include filename="$(find simulation)/robot/xacro/sensors.xacro"/>
-  <!-- Same optical origin as laser_link, axes parallel to the chassis for LIORF and planar scans. -->
+  <!-- Same optical origin as laser_link, axes parallel to the chassis for planar scans. -->
   <link name="laser_level"/>
   <joint name="laser_level_joint" type="fixed">
     <parent link="base_link"/><child link="laser_level"/>

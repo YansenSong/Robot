@@ -206,13 +206,13 @@ const MapsPage = () => {
 
   const switchMap = (group, map) => {
     if (sendCmd("change_map", { group, map })) {
-      toast.info(`正在加载 2D 地图“${map}”；LIORF 点云先验不会随之切换。`);
+      toast.info(`正在加载 2D 地图“${map}”；FAST-LIO2 点云先验不会随之切换。`);
     }
   };
 
   const switchProjectMap = (map) => {
     if (sendCmd("change_project_map", { map }, true)) {
-      toast.info(`正在加载 2D 地图“${map}”；LIORF 点云先验不会随之切换。`);
+      toast.info(`正在加载 2D 地图“${map}”；FAST-LIO2 点云先验不会随之切换。`);
     }
   };
 
@@ -297,7 +297,7 @@ const MapsPage = () => {
       <SectionHeader
         eyebrow="Environments"
         title="Maps"
-        description="管理已保存地图。切换按钮仅重载 2D map_server；完整导航地图需要重启 LIORF。"
+        description="管理已保存地图。切换按钮仅重载 2D map_server；完整导航地图需要重启 FAST-LIO2。"
         action={
           <div className="flex items-center gap-3">
             <StatusBadge

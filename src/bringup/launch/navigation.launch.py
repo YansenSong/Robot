@@ -47,18 +47,16 @@ def generate_launch_description():
         DeclareLaunchArgument('inspection_provider_mode', default_value='external'),
         DeclareLaunchArgument('simulation_floor', default_value='false'),
         DeclareLaunchArgument('inspection_simulation_profile', default_value='false'),
-        DeclareLaunchArgument('localizer', default_value='liorf', choices=['liorf', 'fastlio2']),
         DeclareLaunchArgument(
             'params_file',
             default_value=os.path.join(
-                share, 'config', 'liorf_localization.yaml')),
+                share, 'config', 'fastlio2_localization.yaml')),
     ]
     localization = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(share, 'launch', 'localization.launch.py')),
         launch_arguments={
             'globalmap_pcd': LaunchConfiguration('globalmap_pcd'),
             'use_sim_time': LaunchConfiguration('use_sim_time'),
-            'localizer': LaunchConfiguration('localizer'),
             'params_file': LaunchConfiguration('params_file'),
         }.items())
     planning = IncludeLaunchDescription(

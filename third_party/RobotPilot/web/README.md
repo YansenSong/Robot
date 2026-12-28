@@ -56,8 +56,8 @@ Topic 名称集中定义在 `src/shared/constants/index.js`；消息类型和订
 在导航栏选择“机载屏幕”，或直接打开 `/onboard`。该页面独立于管理平台侧栏，横屏并排显示二维导航地图和三维点云，窄屏自动上下排列，可通过“管理平台”返回原界面。
 
 - 二维地图复用现有 `/ui/map`、定位和 TF 显示逻辑。
-- 三维视图直接订阅 `sensor_msgs/PointCloud2`，默认 `/liorf_localization/mapping/cloud_registered_raw`。右上角提供俯视、自由视角、跟随机器人三种模式。俯视采用固定方向的正交投影；自由视角可拖动旋转，采用透视投影。跟随模式参考 Autoware `psim_test_map.rviz` 的 `ThirdPersonFollower`（目标 `base_link`、距离 18 米），使用车后上方透视视角，随位置和航向更新，保持世界 Z 轴朝上。
-  跟随位姿来自 LIORF 融合输出 `/odom`（`nav_msgs/Odometry`，`child_frame_id=base_link`），要求与点云的 `header.frame_id` 一致，不将未变换的位姿用于跟随。超过 1.5 秒无位姿时暂停跟随并提示；拖动退出跟随进入自由视角。机器人必须实际发布此话题。
+- 三维视图直接订阅 `sensor_msgs/PointCloud2`，默认 `/cloud_registered`。右上角提供俯视、自由视角、跟随机器人三种模式。俯视采用固定方向的正交投影；自由视角可拖动旋转，采用透视投影。跟随模式参考 Autoware `psim_test_map.rviz` 的 `ThirdPersonFollower`（目标 `base_link`、距离 18 米），使用车后上方透视视角，随位置和航向更新，保持世界 Z 轴朝上。
+  跟随位姿来自 FAST-LIO2 融合输出 `/odom`（`nav_msgs/Odometry`，`child_frame_id=base_link`），要求与点云的 `header.frame_id` 一致，不将未变换的位姿用于跟随。超过 1.5 秒无位姿时暂停跟随并提示；拖动退出跟随进入自由视角。机器人必须实际发布此话题。
 - 三维视图使用消息的原始 `header.frame_id`，不跨坐标系叠加；拖动旋转，滚轮/按钮缩放和复位，颜色表示相对高度。实时扫描默认保留最近 3 秒，可选择仅当前帧或保留 5 秒；这是有上限的显示缓存，不是建图。
 - 点云订阅限速为 2 Hz，浏览器最多抽样显示 80,000 点；这只限制浏览器处理与绘制，不减少原始消息的网络体积。大地图建议机器人侧先降采样。
 - 状态栏显示未连接、等待数据及超过 5 秒未更新的过期状态（低频全局地图也可能显示过期）；无 WebGL 时会显示错误提示。

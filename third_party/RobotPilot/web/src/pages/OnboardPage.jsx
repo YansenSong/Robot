@@ -5,7 +5,7 @@ import PointCloudView from "../features/onboard/PointCloudView";
 import { useRosStatus } from "../app/App";
 import "../features/onboard/onboard.css";
 
-const TOPIC = "/liorf_localization/mapping/cloud_registered_raw";
+const TOPIC = "/cloud_registered";
 const VIEWS = [
   ["top", "俯视"],
   ["free", "自由视角"],

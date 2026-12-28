@@ -1,4 +1,6 @@
-# better_fastlio2 — ROS2 Humble
+# better_fastlio2 — ROS2 Humble 建图与固定地图定位
+
+[工作区建图与定位入口](../README.md)
 
 本工作区 MID-360 原生仿真适配、建图入口、TF、保存方式与验证见 [MID360_MAPPING.md](MID360_MAPPING.md)。
 以下迁移及 UrbanNav 记录来自原参考工作区，不能替代当前机器人的验证。
