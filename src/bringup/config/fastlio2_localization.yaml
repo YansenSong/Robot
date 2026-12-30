@@ -1,7 +1,7 @@
 /**:
   ros__parameters:
     common.lid_topic: /points_filtered
-    common.imu_topic: /imu/data
+    common.imu_topic: /livox/imu
     # MID-360 compatibility PointCloud2 (ring, float time in seconds).
     preprocess.lidar_type: 2
     preprocess.time_unit: 0
@@ -12,14 +12,16 @@
     preprocess.feature_extract_enable: false
     camera.camera_en: false
     frames.map: map
-    frames.body: gyro_link
+    frames.body: livox_imu_link
     frames.tf_parent: odom
     frames.tf_child: base_link
-    frames.body_in_child_T: [0.0, 0.0, 0.18445]
-    mapping.initial_imu_position: [0.0, 0.0, 0.18445]
-    # laser_link -> gyro_link, pitch +90 degrees.
-    mapping.extrinsic_T: [0.16, 0.0, 0.42]
-    mapping.extrinsic_R: [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0]
+    # The complete MID-360 assembly is pitched +90 degrees in base_link.
+    frames.body_in_child_pitch: 1.5707963267948966
+    frames.body_in_child_T: [0.23888, 0.02329, 0.59345]
+    mapping.initial_imu_position: [0.23888, 0.02329, 0.59345]
+    # LiDAR pose in its internal IMU frame, independent of the chassis mount.
+    mapping.extrinsic_T: [-0.011, -0.02329, 0.04412]
+    mapping.extrinsic_R: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
     mapping.extrinsic_est_en: false
     mapping.mappingSurfLeafSize: 0.10
     mapping.gyr_cov: 0.001

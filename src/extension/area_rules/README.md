@@ -20,7 +20,7 @@
 source /opt/ros/humble/setup.bash
 colcon build --packages-up-to robot_bringup area_rules --symlink-install
 source install/setup.bash
-bash scripts/nav_fastlio2_neupan.sh maps/mini
+bash scripts/nav_fastlio2_neupan.sh maps/mini mini
 ```
 
 可使用 `ros2 topic echo /area_rules/state --once` 检查当前地图规则，

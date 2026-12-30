@@ -62,6 +62,7 @@ def generate_launch_description():
     def state_publisher(context):
         doc = xacro.process_file(xacro_file, mappings={
             'simulation': 'true',
+            "controller_override": LaunchConfiguration("controller_override").perform(context),
             'xfer_format': LaunchConfiguration('xfer_format').perform(context),
             'publish_freq': LaunchConfiguration('publish_freq').perform(context),
         })
@@ -162,6 +163,7 @@ def generate_launch_description():
         world_arg,
         xfer_format_arg,
         publish_freq_arg,
+        DeclareLaunchArgument("controller_override", default_value=""),
         robot_state_publisher,
         gazebo_launch,
         spawn_entity,

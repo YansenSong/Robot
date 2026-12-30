@@ -12,10 +12,11 @@
 | DUNE 训练与运行包络 | 现有权重对应居中 0.36 × 0.36 m 矩形，新底盘需重新训练后更新局部避障包络 |
 | Smac2D / 区域规则半径 | 0.39 m，覆盖 0.540 × 0.520 m 底盘 |
 | 手动 /cmd_vel | −0.5～1.0 m/s，角速度 ±2.0 rad/s |
-| 导航线速度 | -0.20～0.31 m/s |
+| 建图键盘前进上限 | 2.0 m/s，初始 0.3 m/s，按 + 每次增加 0.1 m/s |
+| 导航线速度 | Gazebo 仿真 −0.20～1.00 m/s，非仿真默认 −0.20～0.31 m/s |
 | 导航角速度 | -1.90～1.90 rad/s，支持原地转向 |
 | 加速度上限 | 0.5 m/s²，2.0 rad/s² |
-| MID-360 光学原点 | `[0.16, 0, 0.60445]` m |
+| MID-360 光学原点 | `[0.283, 0, 0.60445]` m |
 | 车体 IMU | `[0, 0, 0.18445]` m |
 | 相机安装原点 | `[0.13, 0, 0.325]` m |
 
@@ -31,7 +32,7 @@
 
 命令仲裁保留手动接管、持久化软件停止、任务保持与区域规则互锁；手动和自主命令都按新底盘限速。默认流程不再启动阿克曼转角转换节点。
 
-导航由 FAST-LIO2 发布 `odom → base_link`，`map → odom` 为恒等变换。定位使用底盘 IMU（`/imu/data`），建图使用雷达内置 IMU。
+导航由 FAST-LIO2 发布 `odom → base_link`，`map → odom` 为恒等变换。建图和定位均使用 MID-360 内置 IMU（`/livox/imu`）。
 
 `/simulation/ground_truth` 仅供仿真测量使用，不输入定位、规划或控制。驾驶舱三维地图中的简化机器人模型已同步为圆形车体、双轮、顶板和新传感器位置。
 
@@ -49,12 +50,12 @@ source install/setup.bash
 三个终端分别运行：
 
 ```bash
-bash scripts/nav_fastlio2_neupan.sh maps/mini
+bash scripts/nav_fastlio2_neupan.sh maps/mini mini
 bash scripts/run_neupan.sh
 bash scripts/run_robotpilot.sh
 ```
 
-打开 `http://localhost:3000/onboard`，加载与导航一致的二维地图，修正初始位姿，然后下达目标点。默认不启动 RViz。旧地图可用于同一场景的重定位，无需因为换底盘而重建；新增地图仍使用 `bash scripts/mapping_mini.sh`。
+打开 `http://localhost:3000/onboard`，加载与导航一致的二维地图，修正初始位姿，然后下达目标点。默认不启动 RViz。旧地图可用于同一场景的重定位，无需因为换底盘而重建；新增地图仍使用 `bash scripts/run_mapping.sh mini`。
 
 任务管理器会恢复之前任务的保持状态。如果旧任务失败后仍保持停止，需要在界面上明确释放该任务保持或开始新任务。适配过程不会清除旧任务或软件停止记录。
 

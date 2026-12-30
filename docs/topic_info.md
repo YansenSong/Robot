@@ -68,7 +68,8 @@ FAILED           = 4
 |---|---|---|
 | `/points_raw` | `sensor_msgs/msg/PointCloud2` | Gazebo 3D 激光雷达原始点云 |
 | `/points_filtered` | `sensor_msgs/msg/PointCloud2` | FAST-LIO2 使用的点云，包含 `ring/time` 等字段 |
-| `/imu/data` | `sensor_msgs/msg/Imu` | IMU 线加速度和角速度 |
+| `/livox/imu` | `sensor_msgs/msg/Imu` | FAST-LIO2 建图和定位使用的 MID-360 内置 IMU，加速度单位为 g |
+| `/imu/data` | `sensor_msgs/msg/Imu` | 底盘独立 IMU |
 | `/odom` | `nav_msgs/msg/Odometry` | FAST-LIO2 输出的定位里程计 |
 | `/odom_wheel` | `nav_msgs/msg/Odometry` | Ackermann 控制器输出的轮速里程计，NeuPAN 栈的 `nav_status_node` 使用 |
 | `/joint_states` | `sensor_msgs/msg/JointState` | 关节位置、速度和力矩状态 |

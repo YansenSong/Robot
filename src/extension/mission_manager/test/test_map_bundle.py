@@ -1,5 +1,6 @@
 import json
 import os
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +9,7 @@ import rclpy
 from nav_msgs.msg import OccupancyGrid
 from sensor_msgs.msg import PointCloud2
 
-from mission_manager.map_bundle import MapBundleMonitor, make_manifest, occupancy_map_id
+from mission_manager.map_bundle import MapBundleMonitor, converted_map_id, make_manifest, occupancy_map_id
 
 
 class PublisherSpy:
@@ -20,6 +21,28 @@ class PublisherSpy:
 
 
 class MapBundleTest(unittest.TestCase):
+    def test_converter_grid_matches_nav2_and_rejects_truncated_pgm(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "map.yaml"
+            config.write_text(
+                "image: map.pgm\nmode: trinary\nresolution: 0.05\norigin: [-3.5, 2, 0]\n"
+                "negate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.196\n",
+                encoding="utf-8")
+            image = root / "map.pgm"
+            image.write_bytes(b"P5\n2 2\n255\n" + bytes([205, 254, 254, 0]))
+            grid = OccupancyGrid()
+            grid.info.width = grid.info.height = 2
+            grid.info.resolution = struct.unpack("f", struct.pack("f", 0.05))[0]
+            grid.info.origin.position.x = -3.5
+            grid.info.origin.position.y = 2.0
+            grid.info.origin.orientation.w = 1.0
+            grid.data = [0, 100, -1, 0]
+            self.assertEqual(converted_map_id(config), occupancy_map_id(grid))
+            image.write_bytes(image.read_bytes()[:-1])
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                converted_map_id(config)
+
     def test_manifest_binds_file_checksums_and_rejects_missing_pcd(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

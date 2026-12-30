@@ -22,8 +22,8 @@ const pointer = (target, type, x, y) => {
 };
 
 beforeEach(() => {
-  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
-  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(560);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(816);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(600);
   vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockReturnValue({
     left: 0, top: 0, width: 800, height: 560,
   });
@@ -52,6 +52,8 @@ beforeEach(() => {
       document.getElementById(divID).appendChild(canvas);
       this.scene = {
         canvas,
+        addEventListener: canvas.addEventListener.bind(canvas),
+        removeEventListener: canvas.removeEventListener.bind(canvas),
         children: [],
         offsetX: 0,
         globalToRos: (x, y) => ({ x: x / 10, y: y / 10 }),
@@ -110,4 +112,27 @@ test("drawing mode turns a canvas drag into a robot map rectangle", async () => 
     areaPreview={draft} onAreaDraw={onAreaDraw} />);
   await new Promise((resolve) => setTimeout(resolve, 1100));
   expect(container.querySelector("svg rect")).toBe(rectangle);
+});
+
+test("map origin follows stage translation and hides outside the viewport", () => {
+  const { container } = render(<Map />);
+  const scene = window.NAV2D.canvas.scene;
+  const marker = container.querySelector('[aria-label="Map origin"] g');
+  expect(marker.querySelector("path, text")).toBeNull();
+  expect(container.querySelector("svg").textContent).not.toContain("+X");
+  expect(container.textContent).toContain("+X →");
+  const draw = (x, y) => {
+    Object.assign(scene, { x, y });
+    scene.canvas.dispatchEvent(new Event("drawend"));
+  };
+  draw(20, 30);
+  expect(marker.getAttribute("visibility")).toBe("hidden");
+  window.NAV2D.mapViewGeometry = [40, 28, -1, -26.5];
+  draw(20, 30);
+  expect(marker.getAttribute("transform")).toBe("translate(20 30)");
+  draw(-1, 45);
+  expect(marker.getAttribute("visibility")).toBe("hidden");
+  draw(140.5, 76);
+  expect(marker.getAttribute("visibility")).toBe("visible");
+  expect(marker.getAttribute("transform")).toBe("translate(140.5 76)");
 });

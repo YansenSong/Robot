@@ -27,7 +27,7 @@ bash scripts/run_robotpilot.sh
 前端地址为 `http://localhost:3000/`，ROS 后端地址为 `http://127.0.0.1:5050/`。
 脚本将 Vite 和 Flask 限制在本机。可通过 ROS_SETUP 指定 ROS 环境脚本。按 Ctrl+C 同时停止前后端。
 
-Maps 页不启动建图节点。在 AckermannRobot 项目根目录运行 `bash scripts/mapping_mini.sh`，保持 LIO-SAM 运行，再在 Maps 页保存。保存会调用 `/lio_sam/save_map` 并运行已构建的 `third_party/pcd2pgm/build/pcd2gridmap`；结果保存在 `maps/ui/<group>/<map>/`，可作为 `bash scripts/nav_fastlio2_neupan.sh maps/ui/<group>/<map>` 的输入。Maps 页的 Switch 只切换 2D map_server 地图，不会热切换 FAST-LIO2 点云地图。
+Maps 页不启动建图节点。在 AckermannRobot 项目根目录运行 `bash scripts/run_mapping.sh factory1`，保持 LIO-SAM 运行，再在 Maps 页保存。保存会调用 `/lio_sam/save_map` 并运行已构建的 `third_party/pcd2pgm/build/pcd2gridmap`；结果保存在 `maps/ui/<group>/<map>/`，可作为 `bash scripts/nav_fastlio2_neupan.sh maps/ui/<group>/<map> factory1` 的输入。Maps 页的 Switch 只切换 2D map_server 地图，不会热切换 FAST-LIO2 点云地图。
 
 ## 构建并运行 UI 后端
 

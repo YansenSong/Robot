@@ -8,6 +8,8 @@ const STORAGE_KEY = "robotpilotLangV2";
 
 const ZH = {
   Map: "地图",
+  "Map origin": "地图原点",
+  Origin: "原点",
   Cockpit: "驾驶舱",
   "Robot connection": "机器人连接",
   "Last snapshot": "最近快照",

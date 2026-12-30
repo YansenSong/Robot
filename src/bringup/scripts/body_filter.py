@@ -25,10 +25,15 @@ def body_returns(points, origin):
     # Allow 3 mm angular uncertainty on the projected rim only.
     occluded = (z >= .12) & (z < .229) & (u*u + v*v <= (.0315 + .003)**2)
     plate = (x*x + y*y <= .137**2) & (z >= .24) & (z <= .41)
-    camera = (abs(x-.13) <= .025) & (abs(y) <= .084) & (abs(z-.325) <= .03)
+    # Short range readings shift deck and camera hits toward the pitched
+    # scanner. Limit the extra clearance to the interior of the chassis.
+    deck = (x >= .08) & (x <= .25) & (abs(y) <= .21) & (z > .31) & (z <= .38)
+    # The forward mount also sees the front lip down to the floor.
+    lip = (x >= .25) & (x <= .27) & (abs(y) <= .26) & (z >= .04) & (z <= .38)
+    camera = (abs(x-.13) <= .035) & (abs(y) <= .085) & (z >= .295) & (z <= .48)
     mast = (abs(x) <= .028) & (abs(y) <= .028) & (z >= .35) & (z <= 1.005)
-    arm = (x >= .025) & (x <= .16) & (abs(y) <= .038) & (abs(z-.60445) <= .038)
-    return shell | occluded | plate | camera | mast | arm
+    arm = (x >= .025) & (x <= ox) & (abs(y) <= .038) & (abs(z-.60445) <= .038)
+    return shell | deck | lip | occluded | plate | camera | mast | arm
 
 
 def isolated_floor_noise(points):
@@ -62,7 +67,12 @@ def filter_cloud(msg, transform, simulation_floor=False):
     base = xyz + q.w*cross + np.cross(axis, cross) + origin
     keep = np.isfinite(base).all(axis=1) & ~body_returns(base, origin)
     if simulation_floor:
-        keep &= ~isolated_floor_noise(base)
+        # Pitched MID-360 rays graze the front lip. Limit the 3 mm
+        # simulation tolerance to that face, below the chassis top.
+        x, y, z = base.T
+        keep &= ~((x > .27) & (x < .273) & (abs(y) < .26) & (z >= .04) & (z < .23))
+        # Rejected chassis hits cannot support a cluster of floor returns.
+        keep[keep] = ~isolated_floor_noise(base[keep])
     # Copy entire original records, including padding, ring and per-point time.
     raw = records.view(np.dtype('V%d' % msg.point_step))
     msg.data = raw[keep.reshape(records.shape)].tobytes()

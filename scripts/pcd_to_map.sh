@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Convert a mapping GlobalMap.pcd into map.pgm + map.yaml.
+# Convert a mapping GlobalMap.pcd into map.pgm + map.yaml + map.bundle.json.
 # Usage: bash scripts/pcd_to_map.sh <maps/relative-directory>
 
 set -euo pipefail
@@ -32,5 +32,21 @@ if [[ "$MAP_DIR" != "$MAPS_DIR"/* || ! -f "$MAP_DIR/GlobalMap.pcd" ]]; then
   exit 1
 fi
 
+# Generate all three files together before replacing an existing navigation map.
+# A hard link keeps the source PCD alongside the staged YAML without copying it.
+stage="$(mktemp -d "$MAP_DIR/.pcd_to_map.XXXXXXXX")"
+trap 'rm -f -- "$stage"/{GlobalMap.pcd,map.pgm,map.yaml,map.bundle.json}; rmdir -- "$stage"' EXIT
+ln -- "$MAP_DIR/GlobalMap.pcd" "$stage/GlobalMap.pcd"
+
+set +u
+source /opt/ros/humble/setup.bash
+set -u
 echo "Converting: $MAP_DIR/GlobalMap.pcd"
-exec "$CONVERTER" "$MAP_DIR/GlobalMap.pcd" -o "$MAP_DIR/map"
+"$CONVERTER" "$stage/GlobalMap.pcd" -o "$stage/map"
+/usr/bin/python3 "$PROJECT_DIR/src/extension/mission_manager/mission_manager/map_bundle.py" \
+  --map-yaml "$stage/map.yaml" --globalmap-pcd "$stage/GlobalMap.pcd" --from-converter
+
+for file in map.pgm map.yaml map.bundle.json; do
+  mv -fT -- "$stage/$file" "$MAP_DIR/$file"
+done
+echo "Saved: $MAP_DIR/{map.pgm,map.yaml,map.bundle.json}"

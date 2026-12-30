@@ -23,6 +23,7 @@ neupan_node:
     refresh_initial_path: true
     include_initial_path_direction: false
     control_frequency: 20.0
+    simulation_cruise_speed: 1.0
     # Native diff output is (linear velocity, angular velocity), not steering.
     # The mux forwards native v/omega to the differential controller.
     cmd_vel_topic: /neupan_cmd_vel

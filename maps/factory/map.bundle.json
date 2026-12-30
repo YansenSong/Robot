@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "map_id": "624e03996884",
+  "map_version_id": "624e03996884",
+  "bundle_id": "3ab536c0dde494291d02833185d4b07c9d2578c82b31298f39951688c79be3a3",
+  "files": {
+    "map_yaml": "1881774d7e09205692384d7862058cd7c169bf1f18eb4873c7f164568ebeb94c",
+    "map_image": "d56d36ec426e0e47d71de39bf33e21d00a0a64449db9289ec304e1a8fd385219",
+    "globalmap_pcd": "1ad609c13d045e2833f33ee1b3b1f436a2c743a57c32dbd63d5d9090d71f80b3"
+  }
+}

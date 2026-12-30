@@ -58,10 +58,14 @@ class TurtleBot4ModelTest(unittest.TestCase):
         level, level_angles = mount('laser_level_joint')
         imu, imu_angles = mount('gyro_joint')
         self.assertEqual(raw, level)
+        base = self.robot.find("link[@name='laser_link']/collision")
+        center = float(base.find("origin").get("xyz").split()[2])
+        depth = float(base.find("geometry/box").get("size").split()[2])
+        self.assertAlmostEqual(raw[0] + center + depth / 2, .27)
         self.assertEqual(angles, (0., math.pi / 2, 0.))
         self.assertEqual(level_angles, (0., 0., 0.))
         self.assertEqual(imu_angles, level_angles)
-        for a, b, offset in zip(imu, level, (-.16, 0., -.42)):
+        for a, b, offset in zip(imu, level, (-.283, 0., -.42)):
             self.assertAlmostEqual(a - b, offset)
 
     def test_imu_inside_chassis(self):
@@ -106,7 +110,7 @@ class TurtleBot4ModelTest(unittest.TestCase):
         original = ET.fromstring(xacro.process_file(str(self.share / 'robot/xacro/robot.xacro')).toxml())
         self.assertEqual(mount(original, 'laser_joint'), '-0.07777 0.00081 0.3842')
         self.assertEqual(mount(original, 'camera_joint'), '0.31239 -3.77e-05 0.1347')
-        self.assertEqual(mount(self.robot, 'laser_joint'), '0.16 0 0.60445')
+        self.assertEqual(mount(self.robot, 'laser_joint'), '0.283 0 0.60445')
         self.assertEqual(mount(self.robot, 'camera_joint'), '0.13 0 0.325')
         for name in ['mid360_lidar', 'mid360_internal_imu', 'depth_camera_controller', 'imu_plugin']:
             source = original.find(f".//plugin[@name='{name}']")

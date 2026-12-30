@@ -229,7 +229,13 @@ class NeupanCore(Node):
             )
 
         pan = {'dune_checkpoint': self.dune_checkpoint}
-        self.neupan_planner = neupan.init_from_yaml(self.planner_config_file, pan=pan)
+        cruise = self.declare_parameter("simulation_cruise_speed", 0.0).value
+        overrides = {}
+        if self.get_parameter("use_sim_time").value and cruise > 0:
+            overrides = {"ref_speed": cruise, "robot": {"max_speed": [cruise, 1.90]}}
+        self.neupan_planner = neupan.init_from_yaml(
+            self.planner_config_file, pan=pan, **overrides
+        )
 
         # Log robot dimensions for verification
         self.get_logger().info(

@@ -1,10 +1,12 @@
 """Explicit 2D/3D map pairing and runtime attestation for cold navigation starts."""
 
 import argparse
+from array import array
 import hashlib
 import json
 import math
 import re
+import struct
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -42,6 +44,38 @@ def occupancy_map_id(message):
     signature.update(json.dumps(list(values), separators=(",", ":")).encode("utf-8"))
     signature.update(bytes((value & 0xFF) for value in message.data))
     return signature.hexdigest()[:12]
+
+
+def converted_map_id(map_yaml):
+    """Reconstruct the Nav2 grid for pcd2gridmap's specific P5/trinary output."""
+    path = Path(map_yaml)
+    meta = yaml.safe_load(path.read_text(encoding="utf-8"))
+    expected = {"image": "map.pgm", "mode": "trinary", "negate": 0,
+                "occupied_thresh": 0.65, "free_thresh": 0.196}
+    if any(meta.get(k) != v for k, v in expected.items()) or meta["origin"][2] != 0:
+        raise ValueError("unsupported pcd2gridmap YAML; use the live map ID instead")
+    with path.with_name("map.pgm").open("rb") as stream:
+        if stream.readline().strip() != b"P5":
+            raise ValueError("expected binary PGM")
+        width, height = map(int, stream.readline().split())
+        if stream.readline().strip() != b"255" or min(width, height) < 1:
+            raise ValueError("invalid PGM header")
+        pixels = stream.read()
+    if len(pixels) != width * height or pixels.translate(None, b"\x00\xcd\xfe"):
+        raise ValueError("invalid or incomplete pcd2gridmap raster")
+
+    grid = OccupancyGrid()
+    grid.info.width, grid.info.height = width, height
+    # Nav2 serializes resolution as float32, but the origin uses float64.
+    grid.info.resolution = struct.unpack("f", struct.pack("f", meta["resolution"]))[0]
+    grid.info.origin.position.x, grid.info.origin.position.y = map(float, meta["origin"][:2])
+    grid.info.origin.orientation.w = 1.0
+    # ROS rows start at the bottom. Free, occupied and unknown are 0, 100, -1.
+    table = bytes.maketrans(bytes([254, 0, 205]), bytes([0, 100, 255]))
+    cells = pixels.translate(table)
+    grid.data = array("b", b"".join(cells[i:i + width]
+                                   for i in range(len(cells) - width, -1, -width)))
+    return occupancy_map_id(grid)
 
 
 def bundle_paths(map_yaml, globalmap_pcd):
@@ -171,10 +205,20 @@ def manifest_main():
     parser = argparse.ArgumentParser(description="Bind a saved 2D map to its 3D FAST-LIO2 PCD")
     parser.add_argument("--map-yaml", required=True)
     parser.add_argument("--globalmap-pcd", required=True)
-    parser.add_argument("--map-id", required=True,
-                        help="12-character ID from /ackermann/routes/catalog after loading this 2D map")
+    identity = parser.add_mutually_exclusive_group(required=True)
+    identity.add_argument("--from-converter", action="store_true",
+                          help="derive the map ID from fresh pcd2gridmap output")
+    identity.add_argument("--map-id",
+                          help="12-character ID from /ackermann/routes/catalog after loading this 2D map")
     args = parser.parse_args()
-    manifest = make_manifest(args.map_yaml, args.globalmap_pcd, args.map_id)
+    map_id = converted_map_id(args.map_yaml) if args.from_converter else args.map_id
+    manifest = make_manifest(args.map_yaml, args.globalmap_pcd, map_id)
+    if args.from_converter:
+        print(f"map_id={map_id}")
     target = Path(args.map_yaml).expanduser().resolve().with_suffix(".bundle.json")
     target.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(target)
+
+
+if __name__ == "__main__":
+    manifest_main()

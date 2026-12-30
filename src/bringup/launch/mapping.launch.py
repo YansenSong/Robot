@@ -1,5 +1,6 @@
 """MID-360 Gazebo mapping: FAST-LIO owns odom->base_link; EKF TF is off."""
 import os
+import yaml
 from datetime import datetime
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -14,12 +15,15 @@ def generate_launch_description():
     sim_share = get_package_share_directory('simulation')
     lio_share = get_package_share_directory('better_fastlio2')
     bringup_share = get_package_share_directory('robot_bringup')
+    speed_file = os.path.join(bringup_share, "config", "mapping_speed.yaml")
+    with open(speed_file, encoding="utf-8") as stream:
+        forward = yaml.safe_load(stream)["diff_drive_controller"]["ros__parameters"]["linear.x.max_velocity"]
     return LaunchDescription([
         DeclareLaunchArgument('gui', default_value='true'),
         DeclareLaunchArgument('keyboard', default_value=LaunchConfiguration('gui'),
                               choices=['true', 'false'],
                               description='Open a GNOME Terminal for keyboard driving after IMU initialization'),
-        DeclareLaunchArgument('world', default_value=os.path.join(sim_share, 'gazebo', 'worlds', 'factory', 'factory1.world')),
+        DeclareLaunchArgument('world', description='Path to the Gazebo world file'),
         DeclareLaunchArgument('use_rviz', default_value='true'),
         # Included launch arguments share this context. Capture the outer
         # setting before Gazebo disables its own separate robot-view RViz.
@@ -32,8 +36,11 @@ def generate_launch_description():
         IncludeLaunchDescription(PythonLaunchDescriptionSource(
             os.path.join(sim_share, 'launch', 'gazebo.launch.py')), launch_arguments={
                 'publish_ekf_tf': 'false', 'use_rviz': 'false',
+                "controller_override": speed_file,
                 'world': LaunchConfiguration('world'), 'gui': LaunchConfiguration('gui'), 'xfer_format': '1', 'publish_freq': '10.0',
             }.items()),
+        Node(package='robot_bringup', executable='body_filter.py', output='screen',
+             parameters=[{'use_sim_time': True, 'simulation_floor': True}]),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(
             os.path.join(lio_share, 'launch', 'mapping_mid360.launch.py')), launch_arguments={
                 'config': LaunchConfiguration('mapping_config'),
@@ -41,7 +48,7 @@ def generate_launch_description():
                 'loop_closure': LaunchConfiguration('loop_closure'),
             }.items()),
         Node(package='vehicle_control', executable='cmd_vel_mux.py', name='cmd_vel_mux',
-             parameters=[{'use_sim_time': True, 'software_stop_state_file': LaunchConfiguration('software_stop_state_file')}], output='screen'),
+             parameters=[{'use_sim_time': True, "manual_forward": forward, 'software_stop_state_file': LaunchConfiguration('software_stop_state_file')}], output='screen'),
         # Mapping's optimized world and odom share an origin. Loop correction
         # may jump odom; use this workflow for mapping, not navigation control.
         Node(package='tf2_ros', executable='static_transform_publisher',
@@ -61,7 +68,8 @@ def generate_launch_description():
                 condition=IfCondition(LaunchConfiguration('keyboard')),
                 cmd=['gnome-terminal', '--window', '--title=FAST-LIO2 | Keyboard control', '--',
                      'env', f'MAPPING_LAUNCH_PID={os.getpid()}',
-                     'ros2', 'run', 'vehicle_control', 'arrow_key_control.py'],
+                     'ros2', 'run', 'vehicle_control', 'arrow_key_control.py',
+                     "--ros-args", "-p", f"max_linear:={forward}"],
                 output='screen'),
         ]),
     ])

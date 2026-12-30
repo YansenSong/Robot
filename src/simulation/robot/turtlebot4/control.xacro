@@ -16,6 +16,10 @@
   <gazebo>
     <plugin filename="libgazebo_ros2_control.so" name="gazebo_ros2_control">
       <parameters>$(find vehicle_control)/config/diff_drive_controllers.yaml</parameters>
+      <xacro:arg name="controller_override" default=""/>
+      <xacro:if value="${'$(arg controller_override)' != ''}">
+        <parameters>$(arg controller_override)</parameters>
+      </xacro:if>
       <ros><remapping>/diff_drive_controller/odom:=/odom_wheel</remapping></ros>
     </plugin>
     <!-- Independent simulator truth for regression checks; never used by localization. -->

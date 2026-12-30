@@ -1,8 +1,8 @@
-# Native MID-360 CustomMsg + internal IMU (raw acceleration in g).
+# Filtered MID-360 PointCloud2 (ring, float time in seconds) + internal IMU (g).
 # Map origin is the starting base_link; map->odom is identity in mapping mode.
 /**:
   ros__parameters:
-    common.lid_topic: /livox/lidar
+    common.lid_topic: /points_filtered
     common.imu_topic: /livox/imu
     common.camera_topic: /usb_cam/image_raw
     common.time_sync_en: false
@@ -15,9 +15,9 @@
     common.saveLOGDirectory: LOG/
     common.map_save_en: false
     common.pcd_save_interval: 1
-    preprocess.lidar_type: 1
+    preprocess.lidar_type: 2
     preprocess.livox_type: 1
-    preprocess.scan_line: 4
+    preprocess.scan_line: 64
     preprocess.blind: 0.2
     preprocess.point_filter_num: 3
     preprocess.scan_rate: 10
@@ -71,7 +71,7 @@
     visualization.globalMapVisualizationLeafSize: 0.2
     visualization.visulize_IkdtreeMap: false
     preprocess.feature_extract_enable: false
-    preprocess.time_unit: 3
+    preprocess.time_unit: 0
     use_sim_time: true
     frames.map: map
     frames.body: livox_imu_link
@@ -80,11 +80,11 @@
     # R_y(pi/2) * [0.011, 0.02329, -0.04412] + laser mount
     frames.body_in_child_pitch: 1.5707963267948966
     frames.body_in_child_T:
-    - 0.11588
+    - 0.23888
     - 0.02329
     - 0.59345
     mapping.initial_imu_position:
-    - 0.11588
+    - 0.23888
     - 0.02329
     - 0.59345
     publish.tf_en: true

@@ -35,6 +35,10 @@ const getScene = () => {
   return canvas?.scene || null;
 };
 
+// Reserve a separate row for the compass, including in fullscreen.
+const LEGEND_HEIGHT = 24;
+const MAP_PADDING = 16;
+
 const Map = forwardRef(
   ({ onContextGoal, onContextSavePose, onContextSetPose,
     drawingArea = false, areaDrawType = "keepout", areaWallWidth = 0.1,
@@ -48,6 +52,7 @@ const Map = forwardRef(
     const areaPreviewOverlay = useRef(null);
 
     const viewerRef = useRef(null);
+    const originMarker = useRef(null);
     const onAreaDrawRef = useRef(onAreaDraw);
     onAreaDrawRef.current = onAreaDraw;
 
@@ -124,19 +129,19 @@ const Map = forwardRef(
       }
 
       const container = mapContainer.current;
-      const containerWidth = container.offsetWidth;
-      const containerHeight = container.offsetHeight;
+      const containerWidth = container.offsetWidth - MAP_PADDING;
+      const containerHeight = container.offsetHeight - MAP_PADDING - LEGEND_HEIGHT;
 
-      if (!containerWidth || !containerHeight) return;
+      if (containerWidth <= 0 || containerHeight <= 0) return;
 
       const maxCanvasHeight = containerHeight;
 
-      let calculatedCanvasWidth = maxCanvasHeight / 0.7;
+      let calculatedCanvasWidth = Math.round(maxCanvasHeight / 0.7);
       let calculatedCanvasHeight;
 
       if (calculatedCanvasWidth > containerWidth) {
         calculatedCanvasWidth = containerWidth;
-        calculatedCanvasHeight = calculatedCanvasWidth * 0.7;
+        calculatedCanvasHeight = Math.round(calculatedCanvasWidth * 0.7);
       } else {
         calculatedCanvasHeight = maxCanvasHeight;
       }
@@ -184,6 +189,31 @@ const Map = forwardRef(
     useEffect(() => {
       createCanvasContainer();
     }, [createCanvasContainer]);
+
+    // The stage translation is the screen position of ROS map (0, 0).
+    // Follow ROS2D pan/zoom without scaling the ring or intercepting map clicks.
+    useEffect(() => {
+      const scene = viewerRef.current?.scene;
+      const marker = originMarker.current;
+      if (!scene || !marker) return;
+      const syncOrigin = () => {
+        const { x, y, canvas } = scene;
+        const visible = window.NAV2D?.mapViewGeometry &&
+          x >= 0 && x <= canvas.width && y >= 0 && y <= canvas.height;
+        const transform = visible ? `translate(${x} ${y})` : null;
+        if (marker.getAttribute("transform") === transform) return;
+        if (visible) {
+          marker.setAttribute("transform", transform);
+          marker.setAttribute("visibility", "visible");
+        } else {
+          marker.removeAttribute("transform");
+          marker.setAttribute("visibility", "hidden");
+        }
+      };
+      syncOrigin();
+      scene.addEventListener?.("drawend", syncOrigin);
+      return () => scene.removeEventListener?.("drawend", syncOrigin);
+    }, [canvasWidth, canvasHeight]);
 
     /**
      * 初始化 NAV2D 地图逻辑。
@@ -600,8 +630,8 @@ const Map = forwardRef(
         const container = mapContainer.current;
         if (!container || mapWidth <= 0 || mapHeight <= 0) return;
 
-        const availableWidth = container.clientWidth - 16;
-        const availableHeight = container.clientHeight - 16;
+        const availableWidth = container.clientWidth - MAP_PADDING;
+        const availableHeight = container.clientHeight - MAP_PADDING - LEGEND_HEIGHT;
         if (availableWidth <= 0 || availableHeight <= 0) return;
 
         const aspectRatio = mapWidth / mapHeight;
@@ -653,20 +683,20 @@ const Map = forwardRef(
         requestAnimationFrame(() => {
           const container = mapContainer.current;
           if (!container) return;
-          const w = container.clientWidth;
-          const h = container.clientHeight;
-          if (!w || !h) return;
+          const w = container.clientWidth - MAP_PADDING;
+          const h = container.clientHeight - MAP_PADDING - LEGEND_HEIGHT;
+          if (w <= 0 || h <= 0) return;
 
           const grid = window.NAV2D?.mapClient?.currentGrid;
           if (grid?.width > 0 && grid?.height > 0) {
             fitCanvasToMap(grid.width, grid.height);
             window.NAV2D?.mapClient?.emit?.("change");
           } else {
-            let newWidth = h / 0.7;
+            let newWidth = Math.round(h / 0.7);
             let newHeight;
             if (newWidth > w) {
               newWidth = w;
-              newHeight = newWidth * 0.7;
+              newHeight = Math.round(newWidth * 0.7);
             } else {
               newHeight = h;
             }
@@ -780,11 +810,22 @@ const Map = forwardRef(
     return (
       <div
         ref={mapContainer}
-        className={`dashboard-card dashboard-card--recessed flex h-full w-full items-center justify-center overflow-hidden p-2 ${
+        className={`dashboard-card dashboard-card--recessed relative flex h-full w-full flex-col items-center justify-center overflow-hidden p-2 ${
           isPanning ? "map-is-panning" : ""
         }`}
         style={{ cursor: drawingArea ? "crosshair" : undefined }}
       >
+        <div
+          className="pointer-events-none flex w-full shrink-0 select-none items-center justify-center gap-3 text-xs font-semibold"
+          style={{ height: LEGEND_HEIGHT }}
+        >
+          <span className="flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-full border-2 border-sky-500" />
+            {t("Origin")} (0, 0)
+          </span>
+          <span className="text-red-600 dark:text-red-300">+X →</span>
+          <span className="text-emerald-700 dark:text-emerald-300">+Y ↑</span>
+        </div>
         <div
           className="relative"
           style={{
@@ -799,6 +840,17 @@ const Map = forwardRef(
               className="mapContainer h-full w-full text-center text-[0px]"
             />
           </div>
+
+          <svg
+            className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+            aria-label={t("Map origin")}
+            role="img"
+          >
+            <g ref={originMarker} visibility="hidden" fill="none">
+              <circle r="5" stroke="white" strokeWidth="4" />
+              <circle r="5" stroke="#0284c7" strokeWidth="2" />
+            </g>
+          </svg>
 
           {areaPreview && (
             <svg

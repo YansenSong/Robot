@@ -4,7 +4,7 @@
 # 前置: 需先用 better_fastlio2 建好 GlobalMap.pcd + 转为 map.pgm/map.yaml
 #
 # 用法:
-#   终端 1: bash scripts/nav_fastlio2_neupan.sh <maps/地图目录> [--inspection-adapter=external|fixture]
+#   终端 1: bash scripts/nav_fastlio2_neupan.sh <maps/地图目录> <场景名或 .world 文件路径> [--inspection-adapter=external|fixture]
 #   终端 2: bash scripts/run_neupan.sh
 
 set -eo pipefail
@@ -12,31 +12,56 @@ set -eo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 MAPS_DIR="$PROJECT_DIR/maps"
 
-if [[ $# -lt 1 || $# -gt 2 ]]; then
-    echo "Usage: bash scripts/nav_fastlio2_neupan.sh <maps/地图目录> [--inspection-adapter=external|fixture]" >&2
-    echo "Example: bash scripts/nav_fastlio2_neupan.sh maps/mini" >&2
-    exit 1
-fi
+source "$PROJECT_DIR/scripts/gazebo_world.sh"
 
-INSPECTION_MODE=""
-if [[ $# -eq 2 ]]; then
-    case "$2" in
-        --inspection-adapter=external) INSPECTION_MODE="external" ;;
-        --inspection-adapter=fixture) INSPECTION_MODE="fixture" ;;
-        *) echo "Unknown inspection adapter option: $2" >&2; exit 1 ;;
-    esac
+usage() {
+    echo "用法: bash scripts/nav_fastlio2_neupan.sh <maps/地图目录> <场景名或 .world 文件路径> [--inspection-adapter=external|fixture]"
+    echo "示例: bash scripts/nav_fastlio2_neupan.sh maps/mini mini"
+    list_gazebo_worlds
+}
+
+if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
+    usage
+    exit 0
 fi
+if (( $# < 2 )); then
+    usage >&2
+    exit 2
+fi
+map_path="$1"
+shift
+world=""
+INSPECTION_MODE=""
+while (( $# )); do
+    case "$1" in
+        --inspection-adapter=external|--inspection-adapter=fixture)
+            if [[ -n "$INSPECTION_MODE" ]]; then usage >&2; exit 2; fi
+            INSPECTION_MODE="${1#*=}"
+            shift
+            continue ;;
+        --world) shift; value="${1:-}" ;;
+        world:=*) value="${1#world:=}" ;;
+        -*) usage >&2; exit 2 ;;
+        *) value="$1" ;;
+    esac
+    if [[ -z "$value" || -n "$world" ]]; then usage >&2; exit 2; fi
+    world="$value"
+    shift
+done
+if [[ -z "$world" ]]; then usage >&2; exit 2; fi
+WORLD_FILE="$(resolve_gazebo_world "$world")"
+
 if [[ "$INSPECTION_MODE" == "fixture" && "${ROBOT_MODE:-}" != "simulation" ]]; then
     echo "Fixture requires ROBOT_MODE=simulation" >&2
     exit 1
 fi
 
-if [[ "$1" = /* ]]; then
+if [[ "$map_path" = /* ]]; then
     echo "Map directory must be relative to the project, for example: maps/mini" >&2
     exit 1
 fi
 
-MAP_DIR="$(realpath -m "$PROJECT_DIR/$1")"
+MAP_DIR="$(realpath -m "$PROJECT_DIR/$map_path")"
 if [[ "$MAP_DIR" != "$MAPS_DIR"/* ]]; then
     echo "Map directory must be under maps/, for example: maps/mini" >&2
     exit 1
@@ -76,6 +101,8 @@ fi
 
 echo ""
 echo "=============================================="
+echo "  Gazebo: $WORLD_FILE"
+echo "  地图: $MAP_DIR"
 echo "  即将启动 FAST-LIO2 定位 + Nav2 Smac 全局规划"
 echo "  NeuPAN 在另一个终端启动:"
 echo "    cd $PROJECT_DIR"
@@ -85,6 +112,7 @@ echo "    bash scripts/run_robotpilot.sh"
 echo "=============================================="
 
 exec ros2 launch robot_bringup navigation_sim.launch.py \
+    world:="$WORLD_FILE" \
     map:="$MAP_DIR/map.yaml" \
     map_pgm:="$MAP_DIR/map.pgm" \
     globalmap_pcd:="$MAP_DIR/GlobalMap.pcd" \

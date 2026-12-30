@@ -35,12 +35,14 @@ conda run -n neupan python \
 
 `planner.yaml` 中 `ipath.arrive_threshold` 为 0.03 m。NeuPAN 在路径末段按定位估计与路径终点的平面距离判断到达，导航状态节点还会等待车辆停稳。该阈值不保证实际停车误差在 3 cm 以内，也不约束最终航向。
 
-MID-360 保持俯仰 +90°，原始点云在 `laser_link` 下。FAST-LIO2 定位使用保留雷达坐标的过滤点云，二维扫描投影到 `laser_level`。当前外参针对底盘 IMU（`/imu/data`），换用雷达内置 IMU 时需重新标定。
+MID-360 保持俯仰 +90°，原始点云在 `laser_link` 下。FAST-LIO2 定位使用保留雷达坐标的过滤点云，二维扫描投影到 `laser_level`。建图和定位共用 MID-360 内置 IMU（`/livox/imu`）及雷达到内置 IMU 的外参。
 
-`robot.yaml` 采用 `base_link`、`laser_level` 和 5 米扫描范围。差速控制量 `[v, ω]` 经 `/neupan_cmd_vel`、命令仲裁器送入 `/diff_drive_controller/cmd_vel`。速度上限为 0.31 m/s、1.90 rad/s。默认导航使用 Smac2D、FAST-LIO2 与该配置。
+`planner.yaml` 中的 `robot.yaw_rate_change_weight` 为 2.0，惩罚预测序列中相邻角速度之差，缓解贴墙直行时反复左右纠偏。设为 0 可恢复原代价函数。过大的权重会增加转弯跟踪误差。
+
+`robot.yaml` 采用 `base_link`、`laser_level` 和 5 米扫描范围。差速控制量 `[v, ω]` 经 `/neupan_cmd_vel`、命令仲裁器送入 `/diff_drive_controller/cmd_vel`。仿真时钟下使用 robot.yaml 的 simulation_cruise_speed，巡航和前进上限均为 1.00 m/s。关闭仿真时钟后使用 planner.yaml 的 0.25 m/s 参考速度和 0.31 m/s 上限。角速度上限均为 1.90 rad/s。默认导航使用 Smac2D、FAST-LIO2 与该配置。
 
 ```bash
-bash scripts/nav_fastlio2_neupan.sh maps/mini
+bash scripts/nav_fastlio2_neupan.sh maps/mini mini
 # 另一个终端
 bash scripts/run_neupan.sh
 ```

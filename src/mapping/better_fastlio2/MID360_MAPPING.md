@@ -7,7 +7,7 @@ Build from the workspace root (dependencies may already be installed):
 ```bash
 MAKEFLAGS=-j2 colcon build --packages-select livox_ros_driver2 simulation better_fastlio2 robot_bringup --executor sequential
 source install/setup.bash
-bash scripts/mapping_mini.sh
+bash scripts/run_mapping.sh factory1
 ```
 
 Close any previous mapping/Gazebo run in the same ROS domain first. The keyboard
@@ -17,11 +17,11 @@ Use +/- for speed and ]/[ for yaw rate. Space commands zero, Q exits teleop.
 
 ```bash
 # Optional loop backend (off by default):
-bash scripts/mapping_mini.sh loop_closure:=true
+bash scripts/run_mapping.sh factory1 loop_closure:=true
 # Headless, without interactive keyboard:
-ros2 launch robot_bringup mapping.launch.py gui:=false use_rviz:=false
+bash scripts/run_mapping.sh factory1 gui:=false use_rviz:=false
 # Custom sensor/backend config:
-ros2 launch robot_bringup mapping.launch.py mapping_config:=/absolute/config.yaml
+bash scripts/run_mapping.sh factory1 mapping_config:=/absolute/config.yaml
 ```
 
 Before closing, save from another sourced terminal:
@@ -50,12 +50,11 @@ A saved map is built from retained keyframes, not every received scan.
 
 `config/mid360_sim.yaml` consumes:
 
-- `/livox/lidar`: official `livox_ros_driver2/msg/CustomMsg`, normally 10 Hz.
+- `/points_filtered`: body-filtered MID-360 PointCloud2, normally 10 Hz.
 - `/livox/imu`: internal IMU, 200 Hz, acceleration in g, gyro in rad/s. The
   existing FAST-LIO normalization uses the initial gravity norm, so do not
   externally multiply these accelerations a second time.
-- Four channel IDs, preserved acquisition offsets (ns -> internal ms), no
-  azimuth reconstruction or artificial mechanical scan lines.
+- Ring IDs and per-point time in seconds are preserved by the body filter.
 - Static LiDAR-to-internal-IMU extrinsics: translation
   `[-0.011, -0.02329, 0.04412]` m and identity rotation. Online estimation is off.
 - Features off; point thinning 3; scan/map voxels 0.2 m. These are initial
@@ -69,7 +68,7 @@ not consumed by this mapping preset. The chassis `/imu/data` remains separate.
 ## Frames
 
 The forward-facing MID-360 internal IMU is at
-`[0.11588, 0.02329, 0.59345]` m in `base_link`, pitched +90° around Y.
+`[0.23888, 0.02329, 0.59345]` m in `base_link`, pitched +90° around Y.
 Set `frames.body_in_child_pitch` in radians (default 0). The filter starts
 with the vehicle frame defining the map axes and rotates gravity into those axes.
 The nominal ground plane is 4.45 mm below the initial base frame.

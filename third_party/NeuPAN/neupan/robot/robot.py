@@ -41,6 +41,7 @@ class robot:
         length: Optional[float] = None,
         width: Optional[float] = None,
         min_speed: Optional[Union[list[float], np.ndarray]] = None,
+        yaw_rate_change_weight: float = 0.0,
         **kwargs,
     ):
         
@@ -58,6 +59,9 @@ class robot:
         self.L = wheelbase
 
         self.kinematics = kinematics
+        if not np.isfinite(yaw_rate_change_weight) or yaw_rate_change_weight < 0:
+            raise ValueError("yaw_rate_change_weight must be finite and nonnegative")
+        self.yaw_rate_change_weight = yaw_rate_change_weight
         self.max_speed = np.asarray(max_speed, dtype=float).reshape(2, 1)
         self.max_acce = np.asarray(max_acce, dtype=float).reshape(2, 1)
         # The original implementation only enforced abs(u) <= max_speed,
@@ -181,6 +185,12 @@ class robot:
             diff_s_cost = cp.sum_squares(diff_s)
 
         C0_cost = diff_s_cost + cp.sum_squares(diff_u)
+
+        # For differential drive, discourage abrupt heading corrections
+        # inside the optimization, leaving obstacle and stop checks intact.
+        if self.kinematics == "diff" and self.yaw_rate_change_weight and self.T > 1:
+            delta_yaw_rate = cp.diff(self.indep_u[1, :])
+            C0_cost += self.yaw_rate_change_weight * cp.sum_squares(delta_yaw_rate)
 
         return C0_cost
 

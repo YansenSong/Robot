@@ -8,7 +8,7 @@
 ## Launch 文件
 
 - `launch/new_ui_launch.py`：启动 Web UI 服务和适用于浏览器的中继节点。
-- 建图由 AckermannRobot 的 `scripts/mapping_mini.sh` 启动；UI 不启动机器人建图或导航节点。
+- 建图由 AckermannRobot 的 `scripts/run_mapping.sh factory1` 启动；UI 不启动机器人建图或导航节点。
 - Maps 页保存命令调用 `/lio_sam/save_map`，再用 AckermannRobot 的 `pcd2gridmap` 生成 2D 地图。
 
 ## 运行时组件

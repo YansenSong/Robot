@@ -42,20 +42,27 @@ const State = ({
   const [xCoord, setXCoord] = useState("—");
   const [yCoord, setYCoord] = useState("—");
   const [orientation, setOrientation] = useState("—");
-  const amclActiveRef = useRef(false);
   const displayedPositionRef = useRef(null);
   const displayedHeadingRef = useRef(null);
   const linearSpeedRef = useRef(0);
   const angularSpeedRef = useRef(0);
 
   useEffect(() => {
+    let poseTimeout;
+    const clearPose = () => {
+      displayedPositionRef.current = null;
+      displayedHeadingRef.current = null;
+      setXCoord("—");
+      setYCoord("—");
+      setOrientation("—");
+    };
+    clearPose();
     if (!ros || !window.ROSLIB) return;
 
-    displayedPositionRef.current = null;
-    displayedHeadingRef.current = null;
-    amclActiveRef.current = false;
     const updatePosition = (pos, ori) => {
       if (!Number.isFinite(pos?.x) || !Number.isFinite(pos?.y) || !ori) return;
+      clearTimeout(poseTimeout);
+      poseTimeout = setTimeout(clearPose, 1500);
       const previous = displayedPositionRef.current;
       const stationary = Math.abs(linearSpeedRef.current) < 0.02;
       if (
@@ -80,7 +87,7 @@ const State = ({
       }
     };
 
-    // 使用 AMCL 位姿（精确且经过地图校正）。
+    // Only fixed-map localization supplies map coordinates.
     let localizationTopic;
     if (showPosition) {
       localizationTopic = new window.ROSLIB.Topic({
@@ -93,7 +100,6 @@ const State = ({
         const pos = msg?.pose?.pose?.position;
         const ori = msg?.pose?.pose?.orientation;
         if (!pos || !ori) return;
-        amclActiveRef.current = true;
         updatePosition(pos, ori);
       });
     }
@@ -112,18 +118,10 @@ const State = ({
       angularSpeedRef.current = Number(vel.angular.z) || 0;
       setLinear(formatVelocity(vel.linear.x));
       setAngular(formatVelocity(vel.angular.z));
-
-      // AMCL 未运行时，回退到 odom 位姿。
-      if (showPosition && !amclActiveRef.current) {
-        const pos = msg?.pose?.pose?.position;
-        const ori = msg?.pose?.pose?.orientation;
-        if (pos && ori) {
-          updatePosition(pos, ori);
-        }
-      }
     });
 
     return () => {
+      clearTimeout(poseTimeout);
       localizationTopic?.unsubscribe();
       odomTopic.unsubscribe();
     };

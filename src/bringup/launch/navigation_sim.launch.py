@@ -19,8 +19,7 @@ def generate_launch_description():
         DeclareLaunchArgument('globalmap_pcd'),
         DeclareLaunchArgument('use_rviz', default_value='false'),
         SetLaunchConfiguration('navigation_use_rviz', LaunchConfiguration('use_rviz')),
-        DeclareLaunchArgument('world', default_value=os.path.join(
-            simulation_share, 'gazebo', 'worlds', 'mini', 'mini.world')),
+        DeclareLaunchArgument('world', description='Path to the Gazebo world file'),
         DeclareLaunchArgument('enable_inspection_adapter', default_value='false'),
         DeclareLaunchArgument('inspection_provider_mode', default_value='external'),
         DeclareLaunchArgument(
@@ -62,6 +61,7 @@ def generate_launch_description():
             'enable_inspection_adapter': LaunchConfiguration('enable_inspection_adapter'),
             'inspection_provider_mode': LaunchConfiguration('inspection_provider_mode'),
             'simulation_floor': 'true',
+            'max_linear_speed': '1.0',
             'inspection_simulation_profile': 'true',
         }.items(),
     )

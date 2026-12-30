@@ -45,6 +45,7 @@ def generate_launch_description():
         DeclareLaunchArgument('use_rviz', default_value='true'),
         DeclareLaunchArgument('enable_inspection_adapter', default_value='false'),
         DeclareLaunchArgument('inspection_provider_mode', default_value='external'),
+        DeclareLaunchArgument('max_linear_speed', default_value='0.31'),
         DeclareLaunchArgument('simulation_floor', default_value='false'),
         DeclareLaunchArgument('inspection_simulation_profile', default_value='false'),
         DeclareLaunchArgument(
@@ -79,6 +80,7 @@ def generate_launch_description():
     mux = Node(package='vehicle_control', executable='cmd_vel_mux.py', name='cmd_vel_mux',
                output='screen', parameters=[{
                    'use_sim_time': LaunchConfiguration('use_sim_time'),
+                   'max_linear_speed': LaunchConfiguration('max_linear_speed'),
                    'area_rules_required': True,
                    'rules_hold_required': True,
                }])
