@@ -1,0 +1,29 @@
+newmtl oak
+Ka 0.58 0.38 0.19
+Kd 0.58 0.38 0.19
+Ks 0 0 0
+
+newmtl kraft
+Ka 0.69 0.46 0.25
+Kd 0.69 0.46 0.25
+Ks 0 0 0
+
+newmtl sand
+Ka 0.78 0.57 0.34
+Kd 0.78 0.57 0.34
+Ks 0 0 0
+
+newmtl brown
+Ka 0.59 0.37 0.19
+Kd 0.59 0.37 0.19
+Ks 0 0 0
+
+newmtl tape
+Ka 0.86 0.68 0.43
+Kd 0.86 0.68 0.43
+Ks 0 0 0
+
+newmtl label
+Ka 0.94 0.91 0.8
+Kd 0.94 0.91 0.8
+Ks 0 0 0

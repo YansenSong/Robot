@@ -18,6 +18,22 @@ public:
   ~ImuProcess();
 
   void Reset();
+  // Reuse only a continuous IMU stream from the immediately preceding scan.
+  bool canContinue(const MeasureGroup &meas) const {
+    const double span = meas.lidar_end_time - last_lidar_end_time_;
+    if (imu_need_init_ || !last_imu_ || meas.imu.empty() ||
+        !(span > 0 && span <= 0.2)) return false;
+    double prev = rclcpp::Time(last_imu_->header.stamp).seconds();
+    for (const auto &m : meas.imu) {
+      const double t = rclcpp::Time(m->header.stamp).seconds();
+      const auto &a = m->linear_acceleration;
+      const auto &w = m->angular_velocity;
+      if (t <= prev || t - prev > 0.05 ||
+          !V3D(a.x,a.y,a.z).allFinite() || !V3D(w.x,w.y,w.z).allFinite()) return false;
+      prev = t;
+    }
+    return std::abs(meas.lidar_end_time - prev) <= 0.05;
+  }
   void Reset(double start_timestamp, const sensor_msgs::msg::Imu::ConstSharedPtr &lastimu);
   void set_extrinsic(const V3D &transl, const M3D &rot);
   void set_extrinsic(const V3D &transl);

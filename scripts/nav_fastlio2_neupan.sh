@@ -111,7 +111,15 @@ echo "  网页相机需要 UI 后端与 web_video_server，在第三个终端启
 echo "    bash scripts/run_robotpilot.sh"
 echo "=============================================="
 
+spawn_y=0.0
+if [[ "$WORLD_FILE" == "$WORLD_DIR/factory/factory.world" ]]; then
+    # North cross aisle, clear of the shuttle running along y=33.35.
+    spawn_y=37.0
+    echo "Factory 初始位姿 (RobotPilot): x=0 m, y=$spawn_y m, yaw=0° (+X)"
+fi
+
 exec ros2 launch robot_bringup navigation_sim.launch.py \
+    spawn_y:="$spawn_y" \
     world:="$WORLD_FILE" \
     map:="$MAP_DIR/map.yaml" \
     map_pgm:="$MAP_DIR/map.pgm" \

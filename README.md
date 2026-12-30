@@ -29,6 +29,7 @@ bash scripts/run_mapping.sh factory
 终端 2 完成[终端初始化](#终端初始化)后执行。默认创建带时间戳的新目录，直接退出建图不会保存点云。
 
 ```bash
+source install/setup.bash
 MAP_DIR="maps/factory_$(date +%Y%m%d_%H%M%S)"
 echo "$MAP_DIR"
 ros2 service call /save_map better_fastlio2/srv/SaveMap "{resolution: 0.2, destination: '$PWD/$MAP_DIR'}"

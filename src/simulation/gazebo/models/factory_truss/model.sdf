@@ -1,0 +1,475 @@
+<sdf version='1.7'>
+  <model name='factory_truss'>
+    <static>true</static>
+    <link name='frame'>
+        <collision name='tie'>
+          <pose>0 0 14.95 0 0.000000000 0</pose>
+          <geometry><box><size>44 0.28 0.32</size></box></geometry>
+        </collision>
+        <visual name='tie_panel'>
+          <pose>0 0 14.95 0 0.000000000 0</pose>
+          <geometry><box><size>44 0.28 0.32</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='west_column'>
+          <pose>-21.81 0 7.66 0 0.000000000 0</pose>
+          <geometry><box><size>0.38 0.36 15.32</size></box></geometry>
+        </collision>
+        <visual name='west_column_panel'>
+          <pose>-21.81 0 7.66 0 0.000000000 0</pose>
+          <geometry><box><size>0.38 0.36 15.32</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='west_rafter'>
+          <pose>-11 0 17.8425 0 -0.221530753 0</pose>
+          <geometry><box><size>22.5511 0.3 0.32</size></box></geometry>
+        </collision>
+        <visual name='west_rafter_panel'>
+          <pose>-11 0 17.8425 0 -0.221530753 0</pose>
+          <geometry><box><size>22.5511 0.3 0.32</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='west_brace_0'>
+          <pose>-1.825 0 17.635 0 -0.973823438 0</pose>
+          <geometry><box><size>6.49303 0.16 0.17</size></box></geometry>
+        </collision>
+        <visual name='west_brace_0_panel'>
+          <pose>-1.825 0 17.635 0 -0.973823438 0</pose>
+          <geometry><box><size>6.49303 0.16 0.17</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='west_brace_1'>
+          <pose>-5.475 0 16.8129 0 0.795682147 0</pose>
+          <geometry><box><size>5.21579 0.16 0.17</size></box></geometry>
+        </collision>
+        <visual name='west_brace_1_panel'>
+          <pose>-5.475 0 16.8129 0 0.795682147 0</pose>
+          <geometry><box><size>5.21579 0.16 0.17</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='west_brace_2'>
+          <pose>-9.125 0 16.8129 0 -0.795682147 0</pose>
+          <geometry><box><size>5.21579 0.16 0.17</size></box></geometry>
+        </collision>
+        <visual name='west_brace_2_panel'>
+          <pose>-9.125 0 16.8129 0 -0.795682147 0</pose>
+          <geometry><box><size>5.21579 0.16 0.17</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='west_brace_3'>
+          <pose>-12.775 0 15.9909 0 0.518319059 0</pose>
+          <geometry><box><size>4.20191 0.16 0.17</size></box></geometry>
+        </collision>
+        <visual name='west_brace_3_panel'>
+          <pose>-12.775 0 15.9909 0 0.518319059 0</pose>
+          <geometry><box><size>4.20191 0.16 0.17</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='west_brace_4'>
+          <pose>-16.425 0 15.9909 0 -0.518319059 0</pose>
+          <geometry><box><size>4.20191 0.16 0.17</size></box></geometry>
+        </collision>
+        <visual name='west_brace_4_panel'>
+          <pose>-16.425 0 15.9909 0 -0.518319059 0</pose>
+          <geometry><box><size>4.20191 0.16 0.17</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='west_brace_5'>
+          <pose>-20.075 0 15.1688 0 0.119312132 0</pose>
+          <geometry><box><size>3.67613 0.16 0.17</size></box></geometry>
+        </collision>
+        <visual name='west_brace_5_panel'>
+          <pose>-20.075 0 15.1688 0 0.119312132 0</pose>
+          <geometry><box><size>3.67613 0.16 0.17</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='west_seat'>
+          <pose>-21.81 0 15.19 0 0.000000000 0</pose>
+          <geometry><box><size>0.5 0.42 0.44</size></box></geometry>
+        </collision>
+        <visual name='west_seat_panel'>
+          <pose>-21.81 0 15.19 0 0.000000000 0</pose>
+          <geometry><box><size>0.5 0.42 0.44</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='east_column'>
+          <pose>21.81 0 7.66 0 0.000000000 0</pose>
+          <geometry><box><size>0.38 0.36 15.32</size></box></geometry>
+        </collision>
+        <visual name='east_column_panel'>
+          <pose>21.81 0 7.66 0 0.000000000 0</pose>
+          <geometry><box><size>0.38 0.36 15.32</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='east_rafter'>
+          <pose>11 0 17.8425 0 0.221530753 0</pose>
+          <geometry><box><size>22.5511 0.3 0.32</size></box></geometry>
+        </collision>
+        <visual name='east_rafter_panel'>
+          <pose>11 0 17.8425 0 0.221530753 0</pose>
+          <geometry><box><size>22.5511 0.3 0.32</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='east_brace_0'>
+          <pose>1.825 0 17.635 0 0.973823438 0</pose>
+          <geometry><box><size>6.49303 0.16 0.17</size></box></geometry>
+        </collision>
+        <visual name='east_brace_0_panel'>
+          <pose>1.825 0 17.635 0 0.973823438 0</pose>
+          <geometry><box><size>6.49303 0.16 0.17</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='east_brace_1'>
+          <pose>5.475 0 16.8129 0 -0.795682147 0</pose>
+          <geometry><box><size>5.21579 0.16 0.17</size></box></geometry>
+        </collision>
+        <visual name='east_brace_1_panel'>
+          <pose>5.475 0 16.8129 0 -0.795682147 0</pose>
+          <geometry><box><size>5.21579 0.16 0.17</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='east_brace_2'>
+          <pose>9.125 0 16.8129 0 0.795682147 0</pose>
+          <geometry><box><size>5.21579 0.16 0.17</size></box></geometry>
+        </collision>
+        <visual name='east_brace_2_panel'>
+          <pose>9.125 0 16.8129 0 0.795682147 0</pose>
+          <geometry><box><size>5.21579 0.16 0.17</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='east_brace_3'>
+          <pose>12.775 0 15.9909 0 -0.518319059 0</pose>
+          <geometry><box><size>4.20191 0.16 0.17</size></box></geometry>
+        </collision>
+        <visual name='east_brace_3_panel'>
+          <pose>12.775 0 15.9909 0 -0.518319059 0</pose>
+          <geometry><box><size>4.20191 0.16 0.17</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='east_brace_4'>
+          <pose>16.425 0 15.9909 0 0.518319059 0</pose>
+          <geometry><box><size>4.20191 0.16 0.17</size></box></geometry>
+        </collision>
+        <visual name='east_brace_4_panel'>
+          <pose>16.425 0 15.9909 0 0.518319059 0</pose>
+          <geometry><box><size>4.20191 0.16 0.17</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='east_brace_5'>
+          <pose>20.075 0 15.1688 0 -0.119312132 0</pose>
+          <geometry><box><size>3.67613 0.16 0.17</size></box></geometry>
+        </collision>
+        <visual name='east_brace_5_panel'>
+          <pose>20.075 0 15.1688 0 -0.119312132 0</pose>
+          <geometry><box><size>3.67613 0.16 0.17</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='east_seat'>
+          <pose>21.81 0 15.19 0 0.000000000 0</pose>
+          <geometry><box><size>0.5 0.42 0.44</size></box></geometry>
+        </collision>
+        <visual name='east_seat_panel'>
+          <pose>21.81 0 15.19 0 0.000000000 0</pose>
+          <geometry><box><size>0.5 0.42 0.44</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='king_post'>
+          <pose>0 0 17.635 0 0.000000000 0</pose>
+          <geometry><box><size>0.18 0.18 5.37</size></box></geometry>
+        </collision>
+        <visual name='king_post_panel'>
+          <pose>0 0 17.635 0 0.000000000 0</pose>
+          <geometry><box><size>0.18 0.18 5.37</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='rod_0_0'>
+          <pose>-16.9 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+        </collision>
+        <visual name='rod_0_0_panel'>
+          <pose>-16.9 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='rod_0_1'>
+          <pose>-15.2 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+        </collision>
+        <visual name='rod_0_1_panel'>
+          <pose>-15.2 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='fixture_0'>
+          <pose>-16.05 0 13.52 0 0.000000000 0</pose>
+          <geometry><box><size>2.35 0.54 0.16</size></box></geometry>
+        </collision>
+        <visual name='fixture_0_panel'>
+          <pose>-16.05 0 13.52 0 0.000000000 0</pose>
+          <geometry><box><size>2.35 0.54 0.16</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.35 0.4 0.44 1</ambient>
+            <diffuse>0.35 0.4 0.44 1</diffuse>
+          </material>
+        </visual>
+        <collision name='diffuser_0'>
+          <pose>-16.05 0 13.385 0 0.000000000 0</pose>
+          <geometry><box><size>2.25 0.47 0.11</size></box></geometry>
+        </collision>
+        <visual name='diffuser_0_panel'>
+          <pose>-16.05 0 13.385 0 0.000000000 0</pose>
+          <geometry><box><size>2.25 0.47 0.11</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>1 0.98 0.88 1</ambient>
+            <diffuse>1 0.98 0.88 1</diffuse><emissive>1 0.98 0.88 1</emissive>
+          </material>
+        </visual>
+        <collision name='rod_1_0'>
+          <pose>-6.135 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+        </collision>
+        <visual name='rod_1_0_panel'>
+          <pose>-6.135 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='rod_1_1'>
+          <pose>-4.435 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+        </collision>
+        <visual name='rod_1_1_panel'>
+          <pose>-4.435 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='fixture_1'>
+          <pose>-5.285 0 13.52 0 0.000000000 0</pose>
+          <geometry><box><size>2.35 0.54 0.16</size></box></geometry>
+        </collision>
+        <visual name='fixture_1_panel'>
+          <pose>-5.285 0 13.52 0 0.000000000 0</pose>
+          <geometry><box><size>2.35 0.54 0.16</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.35 0.4 0.44 1</ambient>
+            <diffuse>0.35 0.4 0.44 1</diffuse>
+          </material>
+        </visual>
+        <collision name='diffuser_1'>
+          <pose>-5.285 0 13.385 0 0.000000000 0</pose>
+          <geometry><box><size>2.25 0.47 0.11</size></box></geometry>
+        </collision>
+        <visual name='diffuser_1_panel'>
+          <pose>-5.285 0 13.385 0 0.000000000 0</pose>
+          <geometry><box><size>2.25 0.47 0.11</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>1 0.98 0.88 1</ambient>
+            <diffuse>1 0.98 0.88 1</diffuse><emissive>1 0.98 0.88 1</emissive>
+          </material>
+        </visual>
+        <collision name='rod_2_0'>
+          <pose>3.595 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+        </collision>
+        <visual name='rod_2_0_panel'>
+          <pose>3.595 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='rod_2_1'>
+          <pose>5.295 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+        </collision>
+        <visual name='rod_2_1_panel'>
+          <pose>5.295 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='fixture_2'>
+          <pose>4.445 0 13.52 0 0.000000000 0</pose>
+          <geometry><box><size>2.35 0.54 0.16</size></box></geometry>
+        </collision>
+        <visual name='fixture_2_panel'>
+          <pose>4.445 0 13.52 0 0.000000000 0</pose>
+          <geometry><box><size>2.35 0.54 0.16</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.35 0.4 0.44 1</ambient>
+            <diffuse>0.35 0.4 0.44 1</diffuse>
+          </material>
+        </visual>
+        <collision name='diffuser_2'>
+          <pose>4.445 0 13.385 0 0.000000000 0</pose>
+          <geometry><box><size>2.25 0.47 0.11</size></box></geometry>
+        </collision>
+        <visual name='diffuser_2_panel'>
+          <pose>4.445 0 13.385 0 0.000000000 0</pose>
+          <geometry><box><size>2.25 0.47 0.11</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>1 0.98 0.88 1</ambient>
+            <diffuse>1 0.98 0.88 1</diffuse><emissive>1 0.98 0.88 1</emissive>
+          </material>
+        </visual>
+        <collision name='rod_3_0'>
+          <pose>14.6 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+        </collision>
+        <visual name='rod_3_0_panel'>
+          <pose>14.6 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='rod_3_1'>
+          <pose>16.3 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+        </collision>
+        <visual name='rod_3_1_panel'>
+          <pose>16.3 0 14.2 0 0.000000000 0</pose>
+          <geometry><box><size>0.04 0.04 1.2</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.17 0.24 0.30 1</ambient>
+            <diffuse>0.17 0.24 0.30 1</diffuse>
+          </material>
+        </visual>
+        <collision name='fixture_3'>
+          <pose>15.45 0 13.52 0 0.000000000 0</pose>
+          <geometry><box><size>2.35 0.54 0.16</size></box></geometry>
+        </collision>
+        <visual name='fixture_3_panel'>
+          <pose>15.45 0 13.52 0 0.000000000 0</pose>
+          <geometry><box><size>2.35 0.54 0.16</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>0.35 0.4 0.44 1</ambient>
+            <diffuse>0.35 0.4 0.44 1</diffuse>
+          </material>
+        </visual>
+        <collision name='diffuser_3'>
+          <pose>15.45 0 13.385 0 0.000000000 0</pose>
+          <geometry><box><size>2.25 0.47 0.11</size></box></geometry>
+        </collision>
+        <visual name='diffuser_3_panel'>
+          <pose>15.45 0 13.385 0 0.000000000 0</pose>
+          <geometry><box><size>2.25 0.47 0.11</size></box></geometry>
+          <cast_shadows>false</cast_shadows>
+          <material>
+            <ambient>1 0.98 0.88 1</ambient>
+            <diffuse>1 0.98 0.88 1</diffuse><emissive>1 0.98 0.88 1</emissive>
+          </material>
+        </visual>
+    </link>
+  </model>
+</sdf>

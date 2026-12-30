@@ -58,6 +58,11 @@ def generate_launch_description():
     else:
         os.environ['GAZEBO_MODEL_PATH'] = "/usr/share/gazebo-11/models" + pkg_share_env
 
+    os.environ['GAZEBO_MODEL_PATH'] = os.pathsep.join([
+        os.path.join(simulation_share, 'gazebo', 'models'),
+        os.environ['GAZEBO_MODEL_PATH'],
+    ])
+
     # 2. 启动 Robot State Publisher
     def state_publisher(context):
         doc = xacro.process_file(xacro_file, mappings={
@@ -100,7 +105,8 @@ def generate_launch_description():
     # 4. 在 Gazebo 中生成机器人模型
     spawn_entity = Node(
         package='simulation', executable='spawn_robot.py', output='screen',
-        parameters=[{'use_sim_time': True, 'entity': 'turtlebot4', 'spawn_z': 0.01}],
+        parameters=[{'use_sim_time': True, 'entity': 'turtlebot4', 'spawn_z': 0.01,
+                     'spawn_y': ParameterValue(LaunchConfiguration('spawn_y'), value_type=float)}],
     )
 
     # ================= NEW: 加载 ROS 2 Controllers =================
@@ -161,6 +167,7 @@ def generate_launch_description():
         use_rviz_arg,
         gui_arg,
         world_arg,
+        DeclareLaunchArgument('spawn_y', default_value='0.0'),
         xfer_format_arg,
         publish_freq_arg,
         DeclareLaunchArgument("controller_override", default_value=""),

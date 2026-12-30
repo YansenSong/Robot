@@ -1,0 +1,235 @@
+<sdf version="1.7">
+  <model name="factory_fittings">
+    <static>true</static>
+    <link name="services">
+      <visual name="equipment">
+        <geometry><mesh><uri>model://factory_fittings/meshes/services.obj</uri></mesh></geometry>
+        <cast_shadows>false</cast_shadows>
+      </visual>
+      <collision name="north_fire_main">
+        <pose>-2.95 42.15 6.5 0 0 0.000000000</pose>
+        <geometry><box><size>42.5 0.135 0.135</size></box></geometry>
+      </collision>
+      <collision name="north_hydrant_7">
+        <pose>-19 42.71 1.06 0 0 0.000000000</pose>
+        <geometry><box><size>1.1 0.38 2.12</size></box></geometry>
+      </collision>
+      <collision name="north_riser_7">
+        <pose>-19.74 42.73 3.25 0 0 0.000000000</pose>
+        <geometry><box><size>0.156 0.156 6.5</size></box></geometry>
+      </collision>
+      <collision name="north_alarm_7">
+        <pose>-18.19 42.82 1.42 0 0 0.000000000</pose>
+        <geometry><box><size>0.28 0.16 0.32</size></box></geometry>
+      </collision>
+      <collision name="north_power_0">
+        <pose>12.86 42.57 1.12 0 0 0.000000000</pose>
+        <geometry><box><size>0.935 0.66 2.24</size></box></geometry>
+      </collision>
+      <collision name="north_power_1">
+        <pose>13.8 42.57 1.12 0 0 0.000000000</pose>
+        <geometry><box><size>0.935 0.66 2.24</size></box></geometry>
+      </collision>
+      <collision name="north_power_2">
+        <pose>14.74 42.57 1.12 0 0 0.000000000</pose>
+        <geometry><box><size>0.935 0.66 2.24</size></box></geometry>
+      </collision>
+      <collision name="north_vent_0">
+        <pose>-13.1 42.76 8.7 0 0 0.000000000</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="north_vent_1">
+        <pose>-3.37 42.76 8.7 0 0 0.000000000</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="north_vent_2">
+        <pose>6.36 42.76 8.7 0 0 0.000000000</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="south_fire_main">
+        <pose>-2.95 -42.15 6.5 0 0 3.141592654</pose>
+        <geometry><box><size>42.5 0.135 0.135</size></box></geometry>
+      </collision>
+      <collision name="south_hydrant_8">
+        <pose>-6.4 -42.71 1.06 0 0 3.141592654</pose>
+        <geometry><box><size>1.1 0.38 2.12</size></box></geometry>
+      </collision>
+      <collision name="south_riser_8">
+        <pose>-5.66 -42.73 3.25 0 0 3.141592654</pose>
+        <geometry><box><size>0.156 0.156 6.5</size></box></geometry>
+      </collision>
+      <collision name="south_alarm_8">
+        <pose>-7.21 -42.82 1.42 0 0 3.141592654</pose>
+        <geometry><box><size>0.28 0.16 0.32</size></box></geometry>
+      </collision>
+      <collision name="south_receiving">
+        <pose>9.3 -42.27 0.47 0 0 3.141592654</pose>
+        <geometry><box><size>4.25 1.05 0.94</size></box></geometry>
+      </collision>
+      <collision name="south_monitor">
+        <pose>9.3 -42.45 1.49 0 0 3.141592654</pose>
+        <geometry><box><size>1.04 0.16 0.94</size></box></geometry>
+      </collision>
+      <collision name="south_parcel_0">
+        <pose>10.78 -42.29 1.31 0 0 3.141592654</pose>
+        <geometry><box><size>0.85 0.76 0.58</size></box></geometry>
+      </collision>
+      <collision name="south_parcel_1">
+        <pose>7.85 -42.29 1.31 0 0 3.141592654</pose>
+        <geometry><box><size>0.85 0.76 0.58</size></box></geometry>
+      </collision>
+      <collision name="south_power_0">
+        <pose>-15.06 -42.57 1.12 0 0 3.141592654</pose>
+        <geometry><box><size>0.935 0.66 2.24</size></box></geometry>
+      </collision>
+      <collision name="south_power_1">
+        <pose>-16 -42.57 1.12 0 0 3.141592654</pose>
+        <geometry><box><size>0.935 0.66 2.24</size></box></geometry>
+      </collision>
+      <collision name="south_power_2">
+        <pose>-16.94 -42.57 1.12 0 0 3.141592654</pose>
+        <geometry><box><size>0.935 0.66 2.24</size></box></geometry>
+      </collision>
+      <collision name="south_vent_0">
+        <pose>15 -42.76 8.7 0 0 3.141592654</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="south_vent_1">
+        <pose>-10 -42.76 8.7 0 0 3.141592654</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="south_vent_2">
+        <pose>-20 -42.76 8.7 0 0 3.141592654</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="south_bollard_0">
+        <pose>4.47 -42.04 0.6 0 0 3.141592654</pose>
+        <geometry><box><size>0.32 0.32 1.2</size></box></geometry>
+      </collision>
+      <collision name="south_bollard_1">
+        <pose>-1.97 -42.04 0.6 0 0 3.141592654</pose>
+        <geometry><box><size>0.32 0.32 1.2</size></box></geometry>
+      </collision>
+      <collision name="west_fire_main">
+        <pose>-24.2 -4.59243e-17 6.5 0 0 1.570796327</pose>
+        <geometry><box><size>84.3 0.135 0.135</size></box></geometry>
+      </collision>
+      <collision name="west_vent_0">
+        <pose>-24.81 -31.5 8.7 0 0 1.570796327</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="west_vent_1">
+        <pose>-24.81 -13.5 8.7 0 0 1.570796327</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="west_vent_2">
+        <pose>-24.81 4.5 8.7 0 0 1.570796327</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="west_vent_3">
+        <pose>-24.81 22.5 8.7 0 0 1.570796327</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="west_vent_4">
+        <pose>-24.81 40 8.7 0 0 1.570796327</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="west_hydrant_1">
+        <pose>-24.76 -22.5 1.06 0 0 1.570796327</pose>
+        <geometry><box><size>1.1 0.38 2.12</size></box></geometry>
+      </collision>
+      <collision name="west_riser_1">
+        <pose>-24.78 -23.24 3.25 0 0 1.570796327</pose>
+        <geometry><box><size>0.156 0.156 6.5</size></box></geometry>
+      </collision>
+      <collision name="west_alarm_1">
+        <pose>-24.87 -21.69 1.42 0 0 1.570796327</pose>
+        <geometry><box><size>0.28 0.16 0.32</size></box></geometry>
+      </collision>
+      <collision name="west_hydrant_2">
+        <pose>-24.76 13.5 1.06 0 0 1.570796327</pose>
+        <geometry><box><size>1.1 0.38 2.12</size></box></geometry>
+      </collision>
+      <collision name="west_riser_2">
+        <pose>-24.78 12.76 3.25 0 0 1.570796327</pose>
+        <geometry><box><size>0.156 0.156 6.5</size></box></geometry>
+      </collision>
+      <collision name="west_alarm_2">
+        <pose>-24.87 14.31 1.42 0 0 1.570796327</pose>
+        <geometry><box><size>0.28 0.16 0.32</size></box></geometry>
+      </collision>
+      <collision name="west_hydrant_3">
+        <pose>-24.76 31.5 1.06 0 0 1.570796327</pose>
+        <geometry><box><size>1.1 0.38 2.12</size></box></geometry>
+      </collision>
+      <collision name="west_riser_3">
+        <pose>-24.78 30.76 3.25 0 0 1.570796327</pose>
+        <geometry><box><size>0.156 0.156 6.5</size></box></geometry>
+      </collision>
+      <collision name="west_alarm_3">
+        <pose>-24.87 32.31 1.42 0 0 1.570796327</pose>
+        <geometry><box><size>0.28 0.16 0.32</size></box></geometry>
+      </collision>
+      <collision name="east_fire_main">
+        <pose>18.3 -4.59243e-17 6.5 0 0 -1.570796327</pose>
+        <geometry><box><size>84.3 0.135 0.135</size></box></geometry>
+      </collision>
+      <collision name="east_vent_0">
+        <pose>18.91 31.5 8.7 0 0 -1.570796327</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="east_vent_1">
+        <pose>18.91 13.5 8.7 0 0 -1.570796327</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="east_vent_2">
+        <pose>18.91 -4.5 8.7 0 0 -1.570796327</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="east_vent_3">
+        <pose>18.91 -22.5 8.7 0 0 -1.570796327</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="east_vent_4">
+        <pose>18.91 -40 8.7 0 0 -1.570796327</pose>
+        <geometry><box><size>3.55 0.28 1.94</size></box></geometry>
+      </collision>
+      <collision name="east_hydrant_4">
+        <pose>18.86 22.5 1.06 0 0 -1.570796327</pose>
+        <geometry><box><size>1.1 0.38 2.12</size></box></geometry>
+      </collision>
+      <collision name="east_riser_4">
+        <pose>18.88 23.24 3.25 0 0 -1.570796327</pose>
+        <geometry><box><size>0.156 0.156 6.5</size></box></geometry>
+      </collision>
+      <collision name="east_alarm_4">
+        <pose>18.97 21.69 1.42 0 0 -1.570796327</pose>
+        <geometry><box><size>0.28 0.16 0.32</size></box></geometry>
+      </collision>
+      <collision name="east_hydrant_5">
+        <pose>18.86 -13.5 1.06 0 0 -1.570796327</pose>
+        <geometry><box><size>1.1 0.38 2.12</size></box></geometry>
+      </collision>
+      <collision name="east_riser_5">
+        <pose>18.88 -12.76 3.25 0 0 -1.570796327</pose>
+        <geometry><box><size>0.156 0.156 6.5</size></box></geometry>
+      </collision>
+      <collision name="east_alarm_5">
+        <pose>18.97 -14.31 1.42 0 0 -1.570796327</pose>
+        <geometry><box><size>0.28 0.16 0.32</size></box></geometry>
+      </collision>
+      <collision name="east_hydrant_6">
+        <pose>18.86 -31.5 1.06 0 0 -1.570796327</pose>
+        <geometry><box><size>1.1 0.38 2.12</size></box></geometry>
+      </collision>
+      <collision name="east_riser_6">
+        <pose>18.88 -30.76 3.25 0 0 -1.570796327</pose>
+        <geometry><box><size>0.156 0.156 6.5</size></box></geometry>
+      </collision>
+      <collision name="east_alarm_6">
+        <pose>18.97 -32.31 1.42 0 0 -1.570796327</pose>
+        <geometry><box><size>0.28 0.16 0.32</size></box></geometry>
+      </collision>
+    </link>
+  </model>
+</sdf>

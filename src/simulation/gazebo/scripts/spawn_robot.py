@@ -12,6 +12,7 @@ def main():
     rclpy.init()
     node=Node('spawn_robot')
     node.declare_parameter('entity','ackermann_robot')
+    node.declare_parameter('spawn_y',0.0)
     node.declare_parameter('spawn_z',0.1)
     name=node.get_parameter('entity').value
     descriptions=[]
@@ -26,6 +27,7 @@ def main():
         spawn=node.create_client(SpawnEntity,'/spawn_entity')
         if not spawn.wait_for_service(timeout_sec=60): raise RuntimeError('Gazebo spawn service unavailable')
         req=SpawnEntity.Request();req.name=name;req.xml=descriptions[-1].data
+        req.initial_pose.position.y=node.get_parameter('spawn_y').value
         req.initial_pose.position.z=float(node.get_parameter('spawn_z').value)
         req.initial_pose.orientation.w=1.0
         future=spawn.call_async(req)

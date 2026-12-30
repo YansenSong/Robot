@@ -15,6 +15,7 @@ def generate_launch_description():
 
     arguments = [
         DeclareLaunchArgument('map'),
+        DeclareLaunchArgument('spawn_y', default_value='0.0'),
         DeclareLaunchArgument('map_pgm'),
         DeclareLaunchArgument('globalmap_pcd'),
         DeclareLaunchArgument('use_rviz', default_value='false'),
@@ -43,6 +44,7 @@ def generate_launch_description():
             'use_rviz': 'false',
             'gui': LaunchConfiguration('gazebo_gui'),
             'world': LaunchConfiguration('world'),
+            'spawn_y': LaunchConfiguration('spawn_y'),
             'xfer_format': '1',
             'publish_freq': '10.0',
         }.items(),

@@ -1,14 +1,42 @@
 """MID-360 Gazebo mapping: FAST-LIO owns odom->base_link; EKF TF is off."""
+import atexit
 import os
+import tempfile
+import xml.etree.ElementTree as ET
 import yaml
 from datetime import datetime
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, SetLaunchConfiguration, TimerAction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction, SetLaunchConfiguration, TimerAction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+
+
+def prepare_mapping_world(context):
+    source = LaunchConfiguration('world').perform(context)
+    if os.path.basename(source) != 'factory.world':
+        return []
+
+    tree = ET.parse(source)
+    world = tree.find('world')
+    shuttles = [
+        model for model in world.findall('model')
+        if any(os.path.basename(plugin.get('filename', '')) == 'libfactory_shuttle.so'
+               for plugin in model.findall('plugin'))
+    ]
+    if not shuttles:
+        return []
+
+    # Remove the geometry too, so stationary shuttles cannot enter the map.
+    for model in shuttles:
+        world.remove(model)
+    directory = tempfile.TemporaryDirectory(prefix='factory_mapping_')
+    atexit.register(directory.cleanup)
+    path = os.path.join(directory.name, 'factory.world')
+    tree.write(path, encoding='utf-8', xml_declaration=True)
+    return [SetLaunchConfiguration('world', path)]
 
 
 def generate_launch_description():
@@ -24,6 +52,7 @@ def generate_launch_description():
                               choices=['true', 'false'],
                               description='Open a GNOME Terminal for keyboard driving after IMU initialization'),
         DeclareLaunchArgument('world', description='Path to the Gazebo world file'),
+        OpaqueFunction(function=prepare_mapping_world),
         DeclareLaunchArgument('use_rviz', default_value='true'),
         # Included launch arguments share this context. Capture the outer
         # setting before Gazebo disables its own separate robot-view RViz.

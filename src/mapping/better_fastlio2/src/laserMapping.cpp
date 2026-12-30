@@ -2218,7 +2218,10 @@ int main(int argc, char **argv)
     if (humble::node()->declare_parameter<bool>("localization.enabled", false)) {
         fixed = std::make_unique<FixedMap>(humble::node()->declare_parameter<std::string>("globalmap_pcd", ""));
         PointVector points = fixed->prior->points;
+        const double build_start = omp_get_wtime();
         ikdtree.Build(points);
+        RCLCPP_INFO(humble::node()->get_logger(), "Startup ikdtree build: %.1f ms",
+                    (omp_get_wtime() - build_start) * 1000.0);
         loopClosureEnableFlag = path_en = savePCD = saveSCD = saveLOG = map_save_en = false;
     }
 
@@ -2316,10 +2319,15 @@ int main(int argc, char **argv)
             if (fixed && fixed->waiting()) continue;
             if (fixed && fixed->restart) {
                 fixed->restart = false;
-                kf.change_x(initial_state);
-                p_imu->Reset();
+                fixed->reuse_imu = fixed->reuse_imu && p_imu->canContinue(Measures);
+                RCLCPP_INFO(humble::node()->get_logger(), "Relocalization IMU: %s",
+                            fixed->reuse_imu ? "continuous" : "cold start");
                 feats_undistort->clear();
-                flg_first_scan = true;
+                if (!fixed->reuse_imu) {
+                    kf.change_x(initial_state);
+                    p_imu->Reset();
+                    flg_first_scan = true;
+                }
             }
             if (flg_first_scan)
             {
